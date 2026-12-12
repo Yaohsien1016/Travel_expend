@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0D9488" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Travel_expend" />
+  <title>Travel_expend — 多行程旅遊共享記帳系統</title>
+  <link rel="manifest" href="manifest.json" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .safe-pb { padding-bottom: max(env(safe-area-inset-bottom), 10px); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .toast-anim { animation: fadeSlideUp 0.2s ease-out; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col pb-24 lg:pb-10">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-white/95 backdrop-blur border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-3 sm:px-5 h-16 flex items-center justify-between gap-2">
+      <!-- 左側 Logo + 行程切換 -->
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button onclick="switchMainView('dashboard')" title="所有行程總覽儀表板"
+          class="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-600 to-emerald-600 text-white flex items-center justify-center font-black text-lg shadow-sm shrink-0 hover:opacity-90 transition">
+          T
+        </button>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <select id="headerTripSelect" onchange="selectTrip(this.value)"
+              class="font-bold text-sm sm:text-base text-slate-900 bg-transparent hover:bg-slate-100 rounded-lg px-1.5 py-0.5 -ml-1.5 max-w-[155px] sm:max-w-[260px] truncate cursor-pointer focus:outline-none focus:ring-2 focus:ring-teal-500">
+            </select>
+            <button onclick="openTripModal()" title="新增行程"
+              class="w-6 h-6 rounded-md bg-teal-50 hover:bg-teal-100 text-teal-700 font-black text-sm flex items-center justify-center shrink-0 transition">
+              ＋
+            </button>
+          </div>
+          <div class="flex items-center gap-1.5 text-[11px] leading-tight mt-0.5">
+            <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
+            <span id="syncStatusText" class="text-slate-500 truncate">本機自動儲存中</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右側功能按鈕列 -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button id="btnViewToggle" onclick="toggleMainView()"
+          class="px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg border border-indigo-200/80 transition flex items-center gap-1">
+          <span>🗺️</span>
+          <span class="hidden sm:inline" id="btnViewToggleText">所有行程總覽</span>
+        </button>
+
+        <button onclick="openIdentityModal()" title="切換目前編輯者身分"
+          class="hidden md:flex px-2.5 py-1.5 text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition items-center gap-1">
+          <span>👤</span>
+          <span id="headerEditorName">未設定</span>
+        </button>
+
+        <button onclick="openModal('rateModal')" title="多幣別匯率與行程設定"
+          class="px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition flex items-center gap-1">
+          <span>💱</span>
+          <span class="hidden md:inline">匯率與設定</span>
+        </button>
+
+        <button id="headerSyncBtn" onclick="openModal('githubModal')"
+          class="px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-lg shadow-sm transition flex items-center gap-1.5">
+          <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.69-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+          <span id="githubBtnLabel" class="hidden sm:inline">GitHub 同步</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- GitHub 未設定 Token 提醒條 -->
+  <div id="githubBanner" class="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span>☁️</span>
+        <span>目前為本機自動儲存模式。填入 GitHub Token 後，即可將所有旅程同步至 <strong><code>Travel_expend</code></strong> 倉庫並與旅伴即時共同編輯。</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="openModal('githubModal')" class="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg transition">
+          設定 GitHub 同步
+        </button>
+        <button onclick="dismissBanner()" class="px-2 py-1 text-amber-700 hover:text-amber-900 font-medium">
+          暫時隱藏
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主內容區 -->
+  <main class="max-w-7xl w-full mx-auto px-3 sm:px-5 pt-4 sm:pt-5 flex-1">
+
+    <!-- ===================== 視圖 A：所有行程總覽儀表板 ===================== -->
+    <section id="viewDashboard" class="hidden space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+        <div>
+          <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
+            <span>🗺️</span>
+            <span>多行程總覽儀表板</span>
+          </h2>
+          <p class="text-xs text-slate-500 mt-1">管理所有旅遊帳本、追蹤跨行程總支出，並可為每個旅程匯出獨立 Excel 報表。</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="openTripModal()" class="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition">
+            ＋ 建立新行程
+          </button>
+          <button onclick="exportAllTripsExcel()" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition">
+            📦 全部旅程匯出 Excel (一旅一檔)
+          </button>
+          <button onclick="switchMainView('trip')" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold rounded-xl transition">
+            返回目前行程
+          </button>
+        </div>
+      </div>
+
+      <!-- 跨行程 KPI -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="text-xs font-medium text-slate-500">已建立行程數</div>
+          <div class="text-2xl font-black text-slate-900 mt-1" id="dashTripCount">0</div>
+          <div class="text-xs text-teal-600 mt-1 font-medium">支援跨裝置雲端共編</div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="text-xs font-medium text-slate-500">所有旅程累計花費</div>
+          <div class="text-2xl font-black text-rose-600 mt-1" id="dashTotalTwd">NT$ 0</div>
+          <div class="text-xs text-slate-400 mt-1" id="dashTotalTx">共 0 筆明細</div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="text-xs font-medium text-slate-500">所有旅程總預算</div>
+          <div class="text-2xl font-black text-slate-900 mt-1" id="dashTotalBudget">NT$ 0</div>
+          <div class="text-xs text-indigo-600 mt-1 font-medium" id="dashBudgetUsage">總使用率 0%</div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="text-xs font-medium text-slate-500">最高花費行程</div>
+          <div class="text-lg sm:text-xl font-black text-slate-900 mt-1 truncate" id="dashTopTrip">—</div>
+          <div class="text-xs text-slate-500 mt-1" id="dashTopTripAmt">NT$ 0</div>
+        </div>
+      </div>
+
+      <!-- 各行程支出比較長條圖 -->
+      <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+        <h3 class="font-bold text-base text-slate-900 mb-3">📊 各旅程總花費 vs 預算對比 (TWD)</h3>
+        <div class="h-56">
+          <canvas id="dashboardTripsChart"></canvas>
+        </div>
+      </div>
+
+      <!-- 行程卡片清單 -->
+      <div id="dashboardTripCards" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- ===================== 視圖 B：單一行程記帳與分析 ===================== -->
+    <section id="viewTrip" class="space-y-5">
+
+      <!-- 行程橫幅資訊 + 快捷列 -->
+      <div class="bg-white px-4 py-3 rounded-2xl border border-slate-200/80 shadow-sm flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          <span class="px-2.5 py-1 rounded-full bg-teal-50 text-teal-700 font-bold" id="tripDestBadge">📍 目的地</span>
+          <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-medium" id="tripDateBadge">📅 日期</span>
+          <button onclick="openIdentityModal()" class="px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold transition">
+            👤 目前編輯者：<span id="inlineEditorName">未設定</span>
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button onclick="syncWithGitHub(false)" class="px-2.5 py-1.5 text-xs font-bold bg-teal-50 hover:bg-teal-100 text-teal-700 rounded-lg border border-teal-200 transition">
+            🔄 立即同步 GitHub
+          </button>
+          <button onclick="exportTripExcel(getActiveTrip().id)" class="px-2.5 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm transition">
+            📊 匯出此旅程 Excel (.xlsx)
+          </button>
+        </div>
+      </div>
+
+      <!-- 4 大核心數據卡片 -->
+      <section id="kpiSection" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="text-xs font-medium text-slate-500 mb-1">團隊總花費 (折合台幣)</div>
+          <div class="text-xl sm:text-2xl font-black text-slate-900" id="kpiTotalTwd">NT$ 0</div>
+          <div class="text-xs text-teal-600 mt-1 font-medium" id="kpiTxCount">共 0 筆消費</div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="flex justify-between items-center mb-1">
+            <span class="text-xs font-medium text-slate-500">總預算進度</span>
+            <span class="text-xs font-bold text-slate-700" id="kpiBudgetPct">0%</span>
+          </div>
+          <div class="text-xl sm:text-2xl font-black text-slate-900" id="kpiBudgetRemain">NT$ 0</div>
+          <div class="w-full bg-slate-100 h-2 rounded-full mt-2 overflow-hidden">
+            <div id="kpiBudgetBar" class="bg-teal-500 h-full rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="text-xs font-medium text-slate-500 mb-1">每人均分 / 日均花費</div>
+          <div class="text-xl sm:text-2xl font-black text-indigo-600" id="kpiPerPerson">NT$ 0</div>
+          <div class="text-xs text-slate-500 mt-1" id="kpiDailyAvg">日均 NT$ 0</div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="text-xs font-medium text-slate-500 mb-1">最高支出類別</div>
+          <div class="text-xl sm:text-2xl font-black text-rose-600 truncate" id="kpiTopCat">—</div>
+          <div class="text-xs text-slate-500 mt-1" id="kpiTopCatAmt">NT$ 0</div>
+        </div>
+      </section>
+
+      <!-- 主內容雙欄 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+        <!-- 左欄：記帳表單 + 旅伴分帳 -->
+        <div class="lg:col-span-5 space-y-5">
+
+          <!-- 快速記帳表單 -->
+          <div id="tabAdd" class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="font-bold text-lg text-slate-900 flex items-center gap-2">
+                <span class="w-7 h-7 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center text-sm">✏️</span>
+                <span id="formTitleLabel">新增旅遊花費</span>
+              </h2>
+              <button id="btnCancelEdit" onclick="resetExpenseForm()" class="hidden text-xs font-bold text-slate-500 hover:text-slate-800 px-2 py-1 rounded bg-slate-100">
+                取消編輯
+              </button>
+            </div>
+
+            <form id="expenseForm" onsubmit="handleSaveExpense(event)" class="space-y-3.5">
+              <input type="hidden" id="editingTxId" value="" />
+
+              <div class="grid grid-cols-3 gap-2.5">
+                <div class="col-span-2">
+                  <label class="block text-xs font-bold text-slate-600 mb-1">消費項目</label>
+                  <input type="text" id="inTitle" required placeholder="例如：海景晚餐、機場計程車"
+                    class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:border-teal-500 focus:outline-none">
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 mb-1">日期</label>
+                  <input type="date" id="inDate" required
+                    class="w-full px-2.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:bg-white focus:border-teal-500 focus:outline-none">
+                </div>
+              </div>
+
+              <!-- 幣別與金額 -->
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="text-xs font-bold text-slate-600">幣別與消費金額</label>
+                  <button type="button" onclick="toggleCustomTxRate()" class="text-[11px] font-bold text-teal-600 hover:underline">
+                    自訂此筆匯率
+                  </button>
+                </div>
+                <div class="flex gap-2">
+                  <select id="inCurrency" onchange="onCurrencyOrAmountChange()"
+                    class="w-28 px-2.5 py-2.5 bg-slate-100 border border-slate-200 rounded-xl font-bold text-sm text-slate-800 focus:outline-none">
+                  </select>
+                  <input type="number" step="any" min="0.0001" inputmode="decimal" id="inAmount" required oninput="onCurrencyOrAmountChange()" placeholder="輸入金額..."
+                    class="flex-1 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-lg font-black text-slate-900 focus:bg-white focus:border-teal-500 focus:outline-none">
+                </div>
+                <div id="customTxRateBox" class="hidden mt-2 flex items-center gap-2 bg-teal-50/70 p-2 rounded-xl border border-teal-200/70">
+                  <span class="text-xs font-bold text-teal-800">自訂匯率 (1 <span id="customRateCurLabel">THB</span> =</span>
+                  <input type="number" step="any" min="0.00001" id="inCustomRate" oninput="updateLiveTwdPreview()"
+                    class="w-24 px-2 py-1 bg-white border border-teal-300 rounded-lg text-xs font-bold text-right">
+                  <span class="text-xs font-bold text-teal-800">TWD)</span>
+                  <button type="button" onclick="clearCustomTxRate()" class="ml-auto text-[11px] text-slate-500 hover:text-rose-600">重設</button>
+                </div>
+                <div class="text-right text-xs font-bold text-teal-600 mt-1" id="liveTwdPreview">約合台幣：NT$ 0</div>
+              </div>
+
+              <!-- 消費分類 -->
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">消費分類</label>
+                <div class="grid grid-cols-3 gap-2" id="categoryGrid"></div>
+              </div>
+
+              <!-- 付款人與分攤方式 -->
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 mb-1">誰先墊付 (付款人)</label>
+                  <select id="inPayer" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none"></select>
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 mb-1">分攤方式</label>
+                  <select id="inSplit" onchange="onSplitModeChange()" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none">
+                    <option value="SHARED">全員均分</option>
+                    <option value="CUSTOM">指定成員均分</option>
+                    <option value="PERSONAL">付款人自付</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- 指定分攤成員勾選區 -->
+              <div id="customSplitBox" class="hidden bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <div class="text-xs font-bold text-slate-700 mb-2">勾選參與分攤此筆花費的旅伴：</div>
+                <div id="customSplitMembers" class="flex flex-wrap gap-2"></div>
+              </div>
+
+              <!-- 備註 -->
+              <div>
+                <input type="text" id="inNote" placeholder="備註（選填，例如：刷卡手續費、店名）"
+                  class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:border-teal-500 focus:outline-none">
+              </div>
+
+              <button type="submit" id="btnSubmitExpense"
+                class="w-full py-3.5 bg-rose-500 hover:bg-rose-600 active:scale-[0.99] text-white font-bold rounded-xl shadow-md shadow-rose-500/20 transition text-base">
+                ＋ 儲存消費並自動同步
+              </button>
+            </form>
+          </div>
+
+          <!-- 旅伴墊付與分帳結算卡片 -->
+          <div id="tabSettle" class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-bold text-base text-slate-900">🤝 旅伴共同分帳與結算</h3>
+              <button onclick="openModal('memberModal')" class="text-xs font-bold text-teal-600 hover:underline">編輯旅伴名單</button>
+            </div>
+            <div id="memberSummaryList" class="space-y-2 mb-4"></div>
+            <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-slate-700">💡 最簡轉帳結算建議</span>
+                <button onclick="copySettlementText()" class="text-xs font-bold text-indigo-600 hover:underline">複製給群組</button>
+              </div>
+              <div id="settlementPaths" class="space-y-1.5 text-xs text-slate-600"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右欄：視覺化統計 + 篩選明細 -->
+        <div class="lg:col-span-7 space-y-5">
+
+          <!-- 視覺化統計圖表 -->
+          <div id="tabOverview" class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <h2 class="font-bold text-base sm:text-lg text-slate-900">📊 視覺化花費統計</h2>
+              <div class="inline-flex bg-slate-100 p-1 rounded-xl text-xs font-bold">
+                <button type="button" onclick="switchChartMode('category')" id="chartTabCategory" class="px-3 py-1 rounded-lg bg-white text-slate-900 shadow-sm">分類佔比</button>
+                <button type="button" onclick="switchChartMode('daily')" id="chartTabDaily" class="px-3 py-1 rounded-lg text-slate-600 hover:text-slate-900">每日趨勢</button>
+                <button type="button" onclick="switchChartMode('member')" id="chartTabMember" class="px-3 py-1 rounded-lg text-slate-600 hover:text-slate-900">旅伴分擔</button>
+              </div>
+            </div>
+
+            <div id="chartCategoryWrap" class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+              <div class="h-56 flex items-center justify-center">
+                <canvas id="categoryChart"></canvas>
+              </div>
+              <div id="categoryLegendList" class="space-y-2 text-xs sm:text-sm"></div>
+            </div>
+
+            <div id="chartBarWrap" class="hidden h-60">
+              <canvas id="barChart"></canvas>
+            </div>
+          </div>
+
+          <!-- 明細篩選與紀錄列表 -->
+          <div id="tabList" class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h2 class="font-bold text-base sm:text-lg text-slate-900">🧾 旅遊消費明細紀錄</h2>
+              <div class="text-xs font-bold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-lg" id="filteredSummaryBadge">
+                0 筆 • NT$ 0
+              </div>
+            </div>
+
+            <!-- 篩選工具列 -->
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/80 mb-4 space-y-2">
+              <div class="flex flex-wrap gap-2">
+                <input type="search" id="filterKeyword" oninput="renderExpenseList()" placeholder="🔍 搜尋項目或備註..."
+                  class="flex-1 min-w-[140px] px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:border-teal-500 focus:outline-none">
+                <select id="filterSort" onchange="renderExpenseList()" class="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium">
+                  <option value="DATE_DESC">日期：新 → 舊</option>
+                  <option value="DATE_ASC">日期：舊 → 新</option>
+                  <option value="AMT_DESC">金額：高 → 低</option>
+                  <option value="AMT_ASC">金額：低 → 高</option>
+                </select>
+                <button onclick="resetFilters()" class="px-2.5 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg text-xs font-bold text-slate-600">
+                  清除篩選
+                </button>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <select id="filterCategory" onchange="renderExpenseList()" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium">
+                  <option value="ALL">全部分類</option>
+                </select>
+                <select id="filterPayer" onchange="renderExpenseList()" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium">
+                  <option value="ALL">全部付款人</option>
+                </select>
+                <select id="filterCurrency" onchange="renderExpenseList()" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium">
+                  <option value="ALL">全部幣別</option>
+                </select>
+                <select id="filterSplit" onchange="renderExpenseList()" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium">
+                  <option value="ALL">全部分攤方式</option>
+                  <option value="SHARED">全員均分</option>
+                  <option value="CUSTOM">指定成員</option>
+                  <option value="PERSONAL">個人自付</option>
+                </select>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span>日期區間：</span>
+                <input type="date" id="filterStartDate" onchange="renderExpenseList()" class="px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs">
+                <span>~</span>
+                <input type="date" id="filterEndDate" onchange="renderExpenseList()" class="px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs">
+              </div>
+            </div>
+
+            <div id="expenseListContainer" class="space-y-2.5"></div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 手機版底部固定導覽列 -->
+  <nav class="lg:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200 z-40 safe-pb shadow-lg">
+    <div class="grid grid-cols-4 h-16 items-center text-[11px] font-bold">
+      <button onclick="switchMobileTab('overview')" id="mNavOverview" class="flex flex-col items-center justify-center gap-0.5 text-slate-500">
+        <span class="text-lg">📊</span>
+        <span>總覽統計</span>
+      </button>
+      <button onclick="switchMobileTab('add')" id="mNavAdd" class="flex flex-col items-center justify-center gap-0.5 text-rose-600">
+        <span class="w-9 h-9 rounded-full bg-rose-500 text-white flex items-center justify-center text-xl shadow-sm">＋</span>
+        <span>記一筆</span>
+      </button>
+      <button onclick="switchMobileTab('list')" id="mNavList" class="flex flex-col items-center justify-center gap-0.5 text-slate-500">
+        <span class="text-lg">🧾</span>
+        <span>消費明細</span>
+      </button>
+      <button onclick="switchMobileTab('settle')" id="mNavSettle" class="flex flex-col items-center justify-center gap-0.5 text-slate-500">
+        <span class="text-lg">🤝</span>
+        <span>旅伴分帳</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Toast 通知容器 -->
+  <div id="toastContainer" class="fixed bottom-20 lg:bottom-6 right-4 z-50 space-y-2 pointer-events-none"></div>
+
+  <!-- ===================== 彈窗 1：GitHub 同步與協作共編管理 ===================== -->
+  <div id="githubModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="font-black text-lg text-slate-900 flex items-center gap-2">
+          <span>🐙</span>
+          <span>GitHub 雲端同步與共編設定</span>
+        </h3>
+        <button onclick="closeModal('githubModal')" class="text-slate-400 hover:text-slate-600 text-2xl font-bold">&times;</button>
+      </div>
+
+      <div class="space-y-4 text-xs sm:text-sm text-slate-600">
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs leading-relaxed">
+          系統會將所有行程資料同步至 GitHub 倉庫 <strong><code>Travel_expend</code></strong>：
+          <ul class="list-disc pl-4 mt-1 space-y-0.5 text-slate-700">
+            <li><code>trips/index.json</code> &amp; <code>trips/&lt;id&gt;.json</code>（多人無衝突合併）</li>
+            <li><code>excel/&lt;行程名稱&gt;_&lt;id&gt;.xlsx</code>（一旅程一 Excel 自動備份）</li>
+          </ul>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">GitHub 使用者帳號 (Owner)</label>
+            <input type="text" id="ghOwner" placeholder="Yaohsien1016"
+              class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:border-teal-500 focus:outline-none">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Repository 名稱</label>
+            <input type="text" id="ghRepo" value="Travel_expend" placeholder="Travel_expend"
+              class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:border-teal-500 focus:outline-none">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">分支 (Branch)</label>
+            <input type="text" id="ghBranch" value="main" placeholder="main"
+              class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:border-teal-500 focus:outline-none">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">我的名字 (編輯身分)</label>
+            <input type="text" id="ghEditorName" placeholder="例如：阿賢"
+              class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:bg-white focus:border-teal-500 focus:outline-none">
+          </div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-bold text-slate-700">GitHub Personal Access Token (PAT)</label>
+            <a href="https://github.com/settings/tokens?type=beta" target="_blank" rel="noopener" class="text-[11px] text-teal-600 hover:underline font-bold">
+              前往建立 Token ↗
+            </a>
+          </div>
+          <div class="flex gap-2">
+            <input type="password" id="ghToken" placeholder="github_pat_... 或 ghp_...（僅存於本機）"
+              class="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:border-teal-500 focus:outline-none">
+            <button type="button" onclick="toggleTokenVisibility()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-xs font-bold text-slate-700">
+              顯示
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-1">建議使用 Fine-grained PAT，僅授權 <code>Travel_expend</code> 倉庫的 <strong>Contents: Read and write</strong>。</p>
+        </div>
+
+        <div class="space-y-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" id="ghAutoSync" class="rounded text-teal-600" checked>
+            <span class="font-bold text-slate-700">啟用自動儲存並即時同步至 GitHub (每次編輯自動上傳 + 每 30 秒拉取)</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" id="ghSyncExcel" class="rounded text-teal-600" checked>
+            <span class="font-bold text-slate-700">同步時自動產生並上傳該旅程的 Excel (.xlsx) 檔案到 GitHub</span>
+          </label>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button onclick="saveGitHubConfigAndSync()" class="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-sm transition text-xs sm:text-sm">
+            💾 儲存設定並立即同步
+          </button>
+          <button onclick="pullPublicFromGitHub()" title="公開倉庫免 Token 唯讀拉取" class="px-3 py-2.5 bg-teal-50 hover:bg-teal-100 text-teal-700 font-bold rounded-xl border border-teal-200 transition text-xs">
+            ⬇️ 唯讀拉取
+          </button>
+          <button onclick="copyInviteLink()" class="px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-xl border border-indigo-200 transition text-xs">
+            🔗 複製共編連結
+          </button>
+        </div>
+
+        <hr class="border-slate-200">
+
+        <div>
+          <div class="text-xs font-bold text-slate-700 mb-2">📂 本機檔案匯出 / 匯入備份</div>
+          <div class="grid grid-cols-2 gap-2 mb-2">
+            <button onclick="exportTripExcel(getActiveTrip().id)" class="py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold rounded-xl text-xs border border-emerald-200">
+              📊 匯出此旅程 Excel
+            </button>
+            <button onclick="exportTripJson(getActiveTrip().id)" class="py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs border border-slate-200">
+              💾 匯出旅程 JSON
+            </button>
+          </div>
+          <label class="block w-full py-2 px-3 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold rounded-xl text-xs border border-dashed border-slate-300 text-center cursor-pointer">
+            ⬆️ 從本機匯入 JSON 或 Excel (.xlsx)
+            <input type="file" accept=".json,.xlsx,.xls" onchange="importLocalFile(event)" class="hidden">
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== 彈窗 2：多幣別匯率與目前行程設定 ===================== -->
+  <div id="rateModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="font-black text-lg text-slate-900">💱 多幣別匯率與行程設定</h3>
+        <button onclick="closeModal('rateModal')" class="text-slate-400 hover:text-slate-600 text-2xl font-bold">&times;</button>
+      </div>
+
+      <div class="space-y-4 text-sm">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">行程名稱</label>
+            <input type="text" id="cfgTripTitle" class="w-full px-3 py-2 border border-slate-200 rounded-xl font-bold text-sm">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">目的地</label>
+            <input type="text" id="cfgTripDest" placeholder="例如：泰國 蘇美島" class="w-full px-3 py-2 border border-slate-200 rounded-xl font-bold text-sm">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">出發日期</label>
+            <input type="date" id="cfgStartDate" class="w-full px-2.5 py-2 border border-slate-200 rounded-xl text-xs font-bold">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">結束日期</label>
+            <input type="date" id="cfgEndDate" class="w-full px-2.5 py-2 border border-slate-200 rounded-xl text-xs font-bold">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">總預算 (TWD)</label>
+            <input type="number" id="cfgBudget" class="w-full px-2.5 py-2 border border-slate-200 rounded-xl text-sm font-bold">
+          </div>
+        </div>
+
+        <!-- 快速匯率試算器 -->
+        <div class="bg-indigo-50/70 border border-indigo-200/80 rounded-xl p-3">
+          <div class="text-xs font-bold text-indigo-900 mb-2">🧮 雙向即時匯率試算</div>
+          <div class="flex items-center gap-2">
+            <input type="number" step="any" id="convAmount" value="1000" oninput="updateQuickConverter()" class="w-28 px-2.5 py-1.5 bg-white border border-indigo-200 rounded-lg text-xs font-bold">
+            <select id="convCurrency" onchange="updateQuickConverter()" class="px-2 py-1.5 bg-white border border-indigo-200 rounded-lg text-xs font-bold"></select>
+            <span class="text-xs font-bold text-indigo-700">=</span>
+            <span id="convResult" class="text-sm font-black text-indigo-900">NT$ 0</span>
+          </div>
+        </div>
+
+        <!-- 即時匯率抓取與自訂 -->
+        <div class="pt-1 border-t border-slate-200">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div>
+              <div class="text-xs font-bold text-slate-800">各幣別對台幣 (TWD) 匯率（1 外幣 = ? 台幣）</div>
+              <div class="text-[11px] text-slate-400" id="ratesUpdatedLabel">尚未抓取網路即時匯率</div>
+            </div>
+            <button type="button" id="btnFetchLiveRates" onclick="fetchLiveRates()"
+              class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition">
+              🌐 抓取即時匯率
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2" id="rateInputsGrid"></div>
+
+          <!-- 新增自訂幣別 -->
+          <div class="flex items-center gap-2 mt-3">
+            <input type="text" id="newCurCode" maxlength="5" placeholder="幣別代碼 (如 CHF)" class="w-32 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold uppercase">
+            <input type="number" step="any" id="newCurRate" placeholder="對 TWD 匯率" class="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold">
+            <button type="button" onclick="addCustomCurrency()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-lg">
+              ＋ 新增幣別
+            </button>
+          </div>
+        </div>
+
+        <label class="flex items-center gap-2 text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200 cursor-pointer">
+          <input type="checkbox" id="chkRecalcUnlocked" checked class="rounded text-teal-600">
+          <span>儲存時以新匯率同步更新未自訂匯率的消費換算金額</span>
+        </label>
+
+        <button onclick="saveTripSettings()" class="w-full py-3 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl shadow-sm transition">
+          儲存設定並同步
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== 彈窗 3：建立新行程 ===================== -->
+  <div id="tripModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="font-black text-lg text-slate-900">✈️ 建立新旅遊行程</h3>
+        <button onclick="closeModal('tripModal')" class="text-slate-400 hover:text-slate-600 text-2xl font-bold">&times;</button>
+      </div>
+      <div class="space-y-3 text-sm">
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">行程名稱</label>
+          <input type="text" id="newTripTitle" placeholder="例如：東京賞櫻 5天4夜" class="w-full px-3 py-2 border border-slate-200 rounded-xl font-bold">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">目的地</label>
+          <input type="text" id="newTripDest" placeholder="例如：日本 東京" class="w-full px-3 py-2 border border-slate-200 rounded-xl">
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">出發日期</label>
+            <input type="date" id="newTripStart" class="w-full px-2.5 py-2 border border-slate-200 rounded-xl text-xs font-bold">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">結束日期</label>
+            <input type="date" id="newTripEnd" class="w-full px-2.5 py-2 border border-slate-200 rounded-xl text-xs font-bold">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">預設團隊預算 (TWD)</label>
+            <input type="number" id="newTripBudget" value="60000" class="w-full px-3 py-2 border border-slate-200 rounded-xl font-bold">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">主要當地幣別</label>
+            <select id="newTripCurrency" class="w-full px-3 py-2 border border-slate-200 rounded-xl font-bold bg-slate-50"></select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">同行旅伴（逗號分隔）</label>
+          <input type="text" id="newTripMembers" value="阿賢, Aling" class="w-full px-3 py-2 border border-slate-200 rounded-xl font-bold">
+        </div>
+        <button onclick="createNewTrip()" class="w-full py-3 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl mt-2">
+          建立行程並切換過去
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== 彈窗 4：編輯旅伴名單 ===================== -->
+  <div id="memberModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="font-black text-lg text-slate-900">👥 編輯同行旅伴名單</h3>
+        <button onclick="closeModal('memberModal')" class="text-slate-400 hover:text-slate-600 text-2xl font-bold">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500 mb-3">輸入所有參與分帳的旅伴名稱（以逗號分隔），系統會自動計算全員均分與墊付差額。</p>
+      <input type="text" id="cfgMembersInput" placeholder="阿賢, Aling"
+        class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm font-bold mb-4">
+      <button onclick="saveMembers()" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">
+        更新旅伴名單並同步
+      </button>
+    </div>
+  </div>
+
+  <!-- ===================== 彈窗 5：選擇目前編輯者身分 ===================== -->
+  <div id="identityModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl">
+      <div class="flex justify-between items-center mb-3">
+        <h3 class="font-black text-lg text-slate-900">👤 選擇我的旅伴身分</h3>
+        <button onclick="closeModal('identityModal')" class="text-slate-400 hover:text-slate-600 text-2xl font-bold">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500 mb-3">設定身分後，新增記帳會自動預設由您墊付並記錄協作編輯者。</p>
+      <div id="identityQuickList" class="flex flex-wrap gap-2 mb-3"></div>
+      <div class="flex gap-2">
+        <input type="text" id="customIdentityInput" placeholder="或直接輸入您的名字..." class="flex-1 px-3 py-2 border border-slate-200 rounded-xl text-sm font-bold">
+        <button onclick="saveIdentity(document.getElementById('customIdentityInput').value)" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-xl">
+          確認
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

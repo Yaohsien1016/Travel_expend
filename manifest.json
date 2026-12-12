@@ -1,0 +1,10 @@
+{
+  "name": "Travel_expend — 多行程旅遊共享記帳系統",
+  "short_name": "Travel_expend",
+  "description": "手機與電腦皆可用的多行程旅遊記帳、多幣別即時換算、旅伴分帳共編與 GitHub 同步工具",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0D9488",
+  "lang": "zh-TW"
+}

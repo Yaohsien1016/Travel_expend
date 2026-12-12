@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "updatedAt": "2026-12-06T04:36:15.984Z",
+  "deletedTripIds": [],
+  "trips": [
+    {
+      "id": "trip_samui_2026",
+      "tripTitle": "蘇美島 8天7夜自由行",
+      "destination": "泰國 蘇美島",
+      "startDate": "2026-12-04",
+      "endDate": "2026-12-11",
+      "updatedAt": "2026-12-06T04:36:15.984Z"
+    }
+  ]
+}
