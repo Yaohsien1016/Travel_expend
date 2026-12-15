@@ -156,7 +156,7 @@ let isSyncing = false;
 // =========================================================================
 window.addEventListener('DOMContentLoaded', () => {
   loadLocalData();
-  detectGitHubPagesOrigin();
+  if (!localStorage.getItem(GH_CFG_KEY)) detectGitHubPagesOrigin();
   parseUrlShareHash();
 
   document.getElementById('inDate').value = new Date().toISOString().split('T')[0];
@@ -1810,19 +1810,32 @@ async function ghGetFile(path) {
   };
 }
 
+function assertPrivateTripRepository(repoInfo) {
+  if (repoInfo?.private !== true || repoInfo?.visibility !== 'private') {
+    throw new Error('為保護帳目，僅能同步到私人 GitHub 儲存庫。可繼續在本機記帳並匯出 Excel。');
+  }
+}
+
 async function ghPutFile(path, base64Content, message, sha = null) {
-  const url = `https://api.github.com/repos/${encodeURIComponent(ghConfig.owner)}/${encodeURIComponent(ghConfig.repo)}/contents/${encodeGitHubPath(path)}`;
+  const {owner, repo, branch, token} = ghConfig;
+  const repoUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const repoRes = await fetch(repoUrl, { cache: 'no-store', headers: {
+    Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`
+  } });
+  if (!repoRes.ok) throw new Error('無法確認儲存庫為私人，已停止上傳。');
+  assertPrivateTripRepository(await repoRes.json());
+  const url = `${repoUrl}/contents/${encodeGitHubPath(path)}`;
   const body = {
     message,
     content: base64Content,
-    branch: ghConfig.branch || 'main'
+    branch: branch || 'main'
   };
   if (sha) body.sha = sha;
 
   const res = await fetch(url, {
     method: 'PUT',
     headers: {
-      Authorization: `Bearer ${ghConfig.token}`,
+      Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
       'Content-Type': 'application/json'
     },
@@ -1967,6 +1980,7 @@ async function runGitHubSync(isBackground, readOnly) {
       throw new Error(`無法存取倉庫 ${ghConfig.owner}/${ghConfig.repo} (${repoRes.status})：${err.message || '請確認倉庫名稱與 Token 權限'}`);
     }
     const repoInfo = await repoRes.json();
+    if (!readOnly) assertPrivateTripRepository(repoInfo);
     if (!ghConfig.branch && repoInfo.default_branch) {
       ghConfig.branch = repoInfo.default_branch;
     }
