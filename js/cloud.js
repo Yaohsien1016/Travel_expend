@@ -12,6 +12,38 @@ const cloud = (() => {
   const inviteRef = code => f.doc(db, 'invites', code);
   const pendingKey = id => 'te_pending_' + user.uid + '_' + id;
   const activeKey = () => 'te_active_' + user.uid;
+  let creating = false;
+
+  function requireCreator() {
+    if (user && !user.isAnonymous && !busy) return true;
+    openModal('cloudModal');
+    el('cloudInfo').textContent = user?.isAnonymous
+      ? '訪客可編輯受邀行程。建立雲端行程請在另一個瀏覽器用 Google 登入，以保留目前的訪客身分。'
+      : '請先用 Google 登入，登入後再選擇新增行程。';
+    return false;
+  }
+
+  async function createTrip(fields) {
+    if (!user || user.isAnonymous || busy || creating) throw Error('請先以 Google 登入，並等候目前操作完成。');
+    if (navigator.onLine === false) throw Error('目前離線，請連線後再建立雲端行程。');
+    const account = user;
+    const id = 'shared_' + crypto.randomUUID();
+    const book = normalizeTrip({...fields, id, updatedAt:new Date().toISOString(), deletedIds:[], expenses:[]});
+    creating = true;
+    try {
+      await f.runTransaction(db, async tx => {
+        tx.set(bookRef(id), {owner:account.uid, book});
+        tx.set(memberRef(id), {code:null});
+      });
+    } catch {
+      throw Error('雲端建立失敗，請確認網路及帳號後重試。未建立本機副本。');
+    } finally { creating = false; }
+    if (user !== account) throw Error('登入身分已變更，請重新登入原帳號查看行程。');
+    if (!shared(id)) watch(id, account);
+    books.get(id).owner = account.uid;
+    store.trips[id] ??= book;
+    selectTrip(id);
+  }
 
   function status() {
     const entry = books.get(store.activeTripId);
@@ -123,6 +155,7 @@ const cloud = (() => {
         const off = grant.data().disabled === true;
         const label = entry.data().label + ' · ' + uid.slice(-6) + (off ? '（已停用）' : '（可編輯）');
         action(label, off ? '恢復存取' : '停用存取', () => f.updateDoc(grant.ref,{disabled:!off}));
+        action(label, '從本旅程移除（需重新邀請）', () => f.deleteDoc(grant.ref));
         const rename = document.createElement('button');
         rename.className = 'text-xs text-teal-700 underline';
         rename.textContent = '修改此邀請的旅伴稱呼';
@@ -137,7 +170,11 @@ const cloud = (() => {
       }
       for (const doc of unused) {
         const d = doc.data();
-        action(d.label + ' · 待加入（共 ' + (d.tripIds?.length || 1) + ' 趟）','作廢整份連結',()=>f.deleteDoc(doc.ref));
+        action(d.label + ' · 待加入（共 ' + (d.tripIds?.length || 1) + ' 趟）','作廢整份連結',()=>f.runTransaction(db, async tx => {
+          const invite = await tx.get(doc.ref);
+          if (!invite.exists() || invite.data().usedBy) throw Error();
+          tx.delete(doc.ref);
+        }));
       }
       if (!list.children.length) list.textContent = '尚無受邀旅伴或待加入的連結。';
     }
@@ -152,6 +189,8 @@ const cloud = (() => {
     el('login').hidden = !!user;
     el('login').disabled = !auth || busy;
     el('logout').hidden = !user;
+    el('deleteAccount').hidden = !user;
+    el('deleteAccount').disabled = busy || creating;
     el('invite').hidden = el('invitePicker').hidden = !user || !!user.isAnonymous;
     el('invitePicker').disabled = busy;
     if (user && !user.isAnonymous) renderChoices(selected);
@@ -426,6 +465,46 @@ const cloud = (() => {
     try { await api.signInWithPopup(auth, new api.GoogleAuthProvider()); }
     catch (err) { panel('登入未完成，請允許彈出視窗後重試。' + (err.code || '')); }
   }
+  async function deleteAccount() {
+    if (!user || busy || creating || [...books.values()].some(b => b.dirty)) return alert('請等候雲端同步完成後再操作。');
+    const account = user;
+    const who = account.email || '訪客 ' + account.uid.slice(-6);
+    if (!confirm('要刪除「' + who + '」的記帳帳號嗎？這會退出所有受邀行程，保留其中的歷史記帳。Google 帳號與本機帳本不受影響。下一步將列出受影響的自建行程。')) return;
+    busy = true;
+    panel('正在確認帳號與行程…');
+    let removed = false;
+    try {
+      if (!account.isAnonymous) await api.reauthenticateWithPopup(account, new api.GoogleAuthProvider());
+      const memberships = await f.getDocsFromServer(f.collection(db,'users',account.uid,'books'));
+      const owned = memberships.docs.filter(doc => doc.data().code === null);
+      const invites = account.isAnonymous ? [] : (await f.getDocsFromServer(
+        f.query(f.collection(db,'invites'),f.where('issuer','==',account.uid)))).docs;
+      const titles = await Promise.all(owned.map(async doc => (await f.getDocFromServer(bookRef(doc.id))).data().book.tripTitle));
+      const warning = titles.length ? '將永久刪除以下 ' + titles.length + ' 個自建雲端行程及其全部帳目，所有旅伴都會失去存取權。請先匯出備份。\n' + titles.join('\n') : '沒有自建雲端行程。';
+      if (prompt(warning + '\n將永久刪除記帳帳號與所有邀請，無法復原。輸入「刪除帳號」確認。') !== '刪除帳號') {
+        busy = false;
+        return panel('已取消刪除。');
+      }
+      if (account !== user || [...books.values()].some(b=>b.dirty)) throw Error();
+      const batch = f.writeBatch(db);
+      for (const doc of owned) batch.set(bookRef(doc.id), {owner:null,closed:true});
+      for (const doc of invites) batch.delete(doc.ref);
+      for (const doc of memberships.docs) batch.delete(doc.ref);
+      if (owned.length + invites.length + memberships.size) await batch.commit();
+      removed = true;
+      for (const doc of memberships.docs) sessionStorage.removeItem(pendingKey(doc.id));
+      sessionStorage.removeItem(activeKey());
+      await api.deleteUser(account);
+      history.replaceState(null,'',location.pathname + location.search);
+      location.reload();
+    } catch (err) {
+      busy = false;
+      const message = removed ? '雲端行程與權限已移除，登入帳號刪除未完成，請重試。' : '未完成帳號刪除，請確認登入及網路後重試。';
+      panel(message);
+      alert(message + (err.code || ''));
+    }
+  }
+
   async function logout() {
     if (user?.isAnonymous && !confirm('登出後訪客無法使用原連結重新加入，需重新邀請。確定登出？')) return;
     if (busy || [...books.values()].some(b => b.dirty)) return alert('請先完成同步再登出。');
@@ -433,5 +512,5 @@ const cloud = (() => {
     await api.signOut(auth);
     location.reload();
   }
-  return {init, panel, status, login, guest, logout, invite, shared, canManage, save};
+  return {init, panel, status, login, guest, logout, invite, shared, canManage, save, createTrip, requireCreator, deleteAccount};
 })();

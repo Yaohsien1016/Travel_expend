@@ -679,6 +679,7 @@ function renderDashboardView() {
 }
 
 function openTripModal() {
+  if (!cloud.requireCreator()) return;
   const today = new Date().toISOString().split('T')[0];
   document.getElementById('newTripTitle').value = '';
   document.getElementById('newTripDest').value = '';
@@ -691,7 +692,7 @@ function openTripModal() {
   openModal('tripModal');
 }
 
-function createNewTrip() {
+async function createNewTrip() {
   const title = document.getElementById('newTripTitle').value.trim();
   if (!title) {
     alert('請輸入行程名稱！');
@@ -705,49 +706,36 @@ function createNewTrip() {
   const membersRaw = document.getElementById('newTripMembers').value;
   const members = Array.from(new Set(membersRaw.split(/[,，、\s]+/).map(s => s.trim()).filter(Boolean)));
 
-  const id = 'trip_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-  const now = new Date().toISOString();
-  store.trips[id] = normalizeTrip({
-    id,
-    tripTitle: title,
-    destination: dest,
-    startDate,
-    endDate,
-    defaultCurrency,
-    budgetTwd,
-    members: members.length ? members : ['阿賢'],
-    rates: { ...getActiveTrip().rates },
-    ratesUpdatedAt: getActiveTrip().ratesUpdatedAt || '',
-    updatedAt: now,
-    deletedIds: [],
-    expenses: []
-  });
-  store.activeTripId = id;
-  store.tripsIndexUpdatedAt = now;
-
-  closeModal('tripModal');
-  saveLocalStore(true);
-  switchMainView('trip');
-  showToast(`已建立行程「${title}」`, 'success');
+  const button = document.getElementById('createCloudTrip');
+  if (button.disabled) return;
+  button.disabled = true;
+  button.textContent = '正在建立雲端行程…';
+  try {
+    await cloud.createTrip({
+      tripTitle: title,
+      destination: dest,
+      startDate, endDate, defaultCurrency, budgetTwd,
+      members: members.length ? members : ['阿賢'],
+      rates: { ...getActiveTrip().rates },
+      ratesUpdatedAt: getActiveTrip().ratesUpdatedAt || ''
+    });
+    closeModal('tripModal');
+    showToast(`已建立雲端行程「${title}」`, 'success');
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = '建立雲端行程';
+  }
 }
 
-function duplicateTrip(tripId) {
+async function duplicateTrip(tripId) {
   const src = store.trips[tripId];
-  if (!src) return;
-  const id = 'trip_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-  const now = new Date().toISOString();
-  store.trips[id] = normalizeTrip({
-    ...src,
-    id,
-    tripTitle: `${src.tripTitle} (副本)`,
-    updatedAt: now,
-    deletedIds: [],
-    expenses: []
-  });
-  store.tripsIndexUpdatedAt = now;
-  saveLocalStore(true);
-  renderDashboardView();
-  showToast('已複製行程設定（含旅伴與匯率）', 'success');
+  if (!src || !cloud.requireCreator()) return;
+  try {
+    await cloud.createTrip({...src, tripTitle: src.tripTitle + ' (副本)'});
+    showToast('已建立雲端副本（含旅伴與匯率）', 'success');
+  } catch (error) { alert(error.message); }
 }
 
 function deleteTrip(tripId) {

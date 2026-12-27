@@ -26,6 +26,7 @@ service cloud.firestore {
       function manager() { return google() && get(trip(id)).data.owner == uid(); }
       allow read: if signedIn() && user == uid();
       allow get: if manager();
+      allow delete: if signedIn() && (user == uid() || manager());
       allow update: if manager() && user != uid()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['disabled'])
         && request.resource.data.disabled is bool;
@@ -43,8 +44,12 @@ service cloud.firestore {
           && d.book.deletedIds is list && d.book.tripTitle is string;
       }
       allow create: if google() && valid() && request.resource.data.owner == uid();
-      allow get: if signedIn() && member(id);
+      allow get: if signedIn() && member(id) && resource.data.owner != null;
+      // Reserve closed IDs so old memberships cannot grant access to a reused ID.
+      allow update: if google() && resource.data.owner == uid()
+        && request.resource.data == {'owner': null, 'closed': true};
       allow update: if signedIn() && member(id) && valid()
+        && resource.data.owner != null
         && (resource.data.owner == uid() || request.resource.data.book.members == resource.data.book.members)
         && request.resource.data.owner == resource.data.owner;
     }
@@ -64,7 +69,7 @@ service cloud.firestore {
       }
       allow get: if signedIn();
       allow list: if google() && resource.data.issuer == uid();
-      allow delete: if google() && resource.data.issuer == uid() && resource.data.usedBy == null;
+      allow delete: if google() && resource.data.issuer == uid();
       allow update: if google() && resource.data.issuer == uid()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['label'])
         && request.resource.data.label is string && request.resource.data.label.size() > 0

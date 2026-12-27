@@ -8,8 +8,9 @@ async function verify(source) {
     const changes = [];
     return {
       get:snap, set:(path,value)=>changes.push([path,value]),
+      delete:path=>changes.push([path,undefined]),
       update:(path,patch)=>changes.push([path,{...data.get(path),...patch}]),
-      commit:()=>changes.forEach(([key,value])=>data.set(key,value))
+      commit:()=>changes.forEach(([key,value])=>value===undefined?data.delete(key):data.set(key,value))
     };
   };
   const api = {
@@ -25,7 +26,7 @@ async function verify(source) {
   const storage = new Map();
   const cache = {setItem:(k,v)=>storage.set(k,v), getItem:k=>storage.get(k)??null,removeItem:k=>storage.delete(k)};
   const make = new Function('window','document','localStorage','sessionStorage','crypto','location','navigator','confirm',
-    source.replace('return {init, panel,', 'return {setup(uid,fire){user={uid};f=fire}, join, books, flush, init, panel,') +
+    source.replace('return {init, panel,', 'return {setup(uid,fire,isAnonymous=false){user={uid,isAnonymous};f=fire}, join, books, flush, init, panel,') +
     '\nrenderAll=resetExpenseForm=showToast=()=>{}; return {cloud,store,mergeTrips};');
   const elements = {};
   const element = () => ({children:[], append(...items){this.children.push(...items)},
@@ -79,6 +80,18 @@ async function verify(source) {
   const merged = mergeTrips({...trip,expenses:[{id:'a',date:'2026-12-14'}],deletedIds:['c']},
     {...trip,expenses:[{id:'b',date:'2026-12-14'},{id:'c',date:'2026-12-14'}]});
   assert(merged.expenses.map(e=>e.id).sort().join() === 'a,b','merge');
+  await cloud.createTrip({...original,tripTitle:'New'});
+  const created = store.activeTripId;
+  assert(cloud.shared(created) && data.get('trips/'+created).owner==='host','cloud by default');
+  assert(data.get('users/host/books/'+created).code===null,'owner membership');
+  assert(!data.get('trips/'+created).book.expenses.length,'no copied expenses');
+  assert(!JSON.parse(storage.get('te_multi_trip_store_v2')).trips[created],'no local copy');
+  const before = Object.keys(store.trips).length;
+  cloud.setup('guest',api,true);
+  await cloud.createTrip(original).then(()=>{throw Error('guest created trip')},()=>{});
+  cloud.setup('host',{...api,runTransaction:async()=>{throw Error('offline')}});
+  await cloud.createTrip(original).then(()=>{throw Error('unexpected success')},()=>{});
+  assert(Object.keys(store.trips).length===before,'failure must not create local trip');
 }
 
 const source = ['cloud.js', 'app.js'].map(name => fs.readFileSync(path.join(__dirname, 'js', name), 'utf8')).join('\n');
