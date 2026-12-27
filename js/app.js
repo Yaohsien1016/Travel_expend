@@ -454,6 +454,7 @@ function selectTrip(tripId) {
 
 function renderAll() {
   cloud.status();
+  document.getElementById('editRoster').hidden = !cloud.canManage(store.activeTripId);
   const trip = getActiveTrip();
   renderHeaderTripSelect();
   document.getElementById('headerEditorName').textContent = store.editorName || '未設定';
@@ -1382,6 +1383,7 @@ function saveTripSettings() {
 
 function saveMembers() {
   const trip = getActiveTrip();
+  if (!cloud.canManage(trip.id)) return alert('只有行程建立者能編輯旅伴名單。');
   const raw = document.getElementById('cfgMembersInput').value;
   const list = Array.from(new Set(raw.split(/[,，、\s]+/).map(s => s.trim()).filter(Boolean)));
   if (!list.length) {
@@ -1412,14 +1414,16 @@ function openIdentityModal() {
     </button>
   `).join('');
   document.getElementById('customIdentityInput').value = store.editorName || '';
+  document.getElementById('customIdentityInput').parentElement.hidden = !cloud.canManage(trip.id);
   openModal('identityModal');
 }
 
 function saveIdentity(name) {
   const clean = String(name || '').trim();
   if (!clean) return;
-  store.editorName = clean;
   const trip = getActiveTrip();
+  if (!cloud.canManage(trip.id) && !trip.members.includes(clean)) return alert('請選擇建立者設定的旅伴。');
+  store.editorName = clean;
   if (!trip.members.includes(clean)) {
     trip.members.push(clean);
     trip.updatedAt = new Date().toISOString();
@@ -1747,6 +1751,7 @@ function openModal(id) {
       : '尚未抓取網路即時匯率';
     renderRateInputsGrid(trip);
   } else if (id === 'memberModal') {
+    if (!cloud.canManage(trip.id)) return;
     document.getElementById('cfgMembersInput').value = trip.members.join(', ');
   } else if (id === 'cloudModal') {
     cloud.panel();

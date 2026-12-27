@@ -3,6 +3,7 @@ const cloud = (() => {
   const cfg = window.firebaseConfig;
   const books = new Map();
   const shared = id => books.has(id);
+  const canManage = id => !shared(id) || (!!user && books.get(id).owner === user.uid);
   const stop = [];
   let auth, api, db, f, user, pending, busy = false;
   let hint = '正在連線…';
@@ -60,15 +61,101 @@ const cloud = (() => {
     updateSelection();
   }
 
+  let accessVersion = 0;
+  function showAccess() {
+    const version = ++accessVersion;
+    const id = store.activeTripId;
+    const section = el('accessPanel');
+    section.hidden = !user || !shared(id) || !canManage(id);
+    if (section.hidden) return;
+    el('accessTitle').textContent = '存取管理 · ' + store.trips[id].tripTitle;
+    const list = el('accessList');
+    list.replaceChildren();
+    list.textContent = '正在讀取權限…';
+    const current = () => version === accessVersion && id === store.activeTripId && canManage(id);
+    function action(label, title, run) {
+      const row = document.createElement('div');
+      row.className = 'flex items-center justify-between gap-2 border-t pt-2';
+      const name = document.createElement('span');
+      name.className = 'break-all';
+      name.textContent = label;
+      const button = document.createElement('button');
+      button.className = 'shrink-0 border rounded-lg px-3 py-2 font-bold text-teal-800';
+      button.textContent = title;
+      button.onclick = async () => {
+        if (!current() || !confirm(title + ' · ' + label + '？')) return;
+        button.disabled = true;
+        try {
+          await run();
+          if (current()) {
+            el('inviteUrl').hidden = true;
+            el('cloudInfo').textContent = '已' + title + '。';
+            showAccess();
+          }
+        } catch {
+          if (current()) showAccess();
+          alert('權限更新失敗，請確認網路及邀請是否已使用。');
+        }
+      };
+      row.append(name, button);
+      list.append(row);
+    }
+    async function loadAccess() {
+      const query = f.query(f.collection(db, 'invites'), f.where('issuer','==',user.uid));
+      const result = await f.getDocsFromServer(query);
+      if (!current()) return;
+      const recipients = new Map(), unused = [];
+      for (const doc of result.docs) {
+        const d = doc.data();
+        if (!(d.tripIds || [d.tripId]).includes(id)) continue;
+        if (!d.usedBy) {
+          if (d.expires.toMillis() > Date.now()) unused.push(doc);
+        } else if (d.usedBy !== user.uid) recipients.set(d.usedBy, doc);
+      }
+      const grants = await Promise.all([...recipients.keys()].map(uid =>
+        f.getDocFromServer(f.doc(db,'users',uid,'books',id))));
+      if (!current()) return;
+      list.replaceChildren();
+      for (const grant of grants) {
+        if (!grant.exists()) continue;
+        const uid = grant.ref.parent.parent.id;
+        const entry = result.docs.find(d => d.id === grant.data().code) || recipients.get(uid);
+        const off = grant.data().disabled === true;
+        const label = entry.data().label + ' · ' + uid.slice(-6) + (off ? '（已停用）' : '（可編輯）');
+        action(label, off ? '恢復存取' : '停用存取', () => f.updateDoc(grant.ref,{disabled:!off}));
+        const rename = document.createElement('button');
+        rename.className = 'text-xs text-teal-700 underline';
+        rename.textContent = '修改此邀請的旅伴稱呼';
+        rename.onclick = async () => {
+          const label = prompt('此稱呼套用至同一份邀請的所有旅程（最多 40 字）', entry.data().label)?.trim();
+          if (!label || !current()) return;
+          if (label.length > 40) return alert('請輸入 40 字以內的稱呼。');
+          try { await f.updateDoc(entry.ref,{label}); if (current()) showAccess(); }
+          catch { alert('修改失敗，請重新開啟共編視窗。'); }
+        };
+        list.append(rename);
+      }
+      for (const doc of unused) {
+        const d = doc.data();
+        action(d.label + ' · 待加入（共 ' + (d.tripIds?.length || 1) + ' 趟）','作廢整份連結',()=>f.deleteDoc(doc.ref));
+      }
+      if (!list.children.length) list.textContent = '尚無受邀旅伴或待加入的連結。';
+    }
+    loadAccess().catch(() => { if (current()) list.textContent = '無法讀取權限，請重新開啟共編視窗。'; });
+  }
+
   function panel(message, selected) {
     const entry = books.get(store.activeTripId);
-    el('account').textContent = user ? user.email : '尚未登入';
+    el('account').textContent = user ? user.email || '訪客 · ' + user.uid.slice(-6) : '尚未登入';
+    el('guestLogin').hidden = !!user || !pending || !auth;
+    el('guestLogin').disabled = busy;
     el('login').hidden = !!user;
     el('login').disabled = !auth || busy;
     el('logout').hidden = !user;
-    el('invite').hidden = el('invitePicker').hidden = !user;
+    el('invite').hidden = el('invitePicker').hidden = !user || !!user.isAnonymous;
     el('invitePicker').disabled = busy;
-    if (user) renderChoices(selected);
+    if (user && !user.isAnonymous) renderChoices(selected);
+    showAccess();
     el('inviteUrl').hidden = true;
     el('cloudInfo').textContent = message || (!user ? hint :
       '「' + getActiveTrip().tripTitle + '」' + (!entry ?
@@ -112,6 +199,7 @@ const cloud = (() => {
         const merged = await f.runTransaction(db, async tx => {
           const snap = await tx.get(bookRef(id));
           const book = mergeTrips(draft, snap.data().book);
+          if (snap.data().owner !== user.uid) book.members = snap.data().book.members;
           tx.update(snap.ref, {book});
           return book;
         });
@@ -140,21 +228,37 @@ const cloud = (() => {
       const firstLoad = !entry.owner;
       entry.owner = snap.data().owner;
       store.trips[id] = entry.dirty || normalizeTrip({...snap.data().book, id});
-      if (firstLoad && !busy && !el('cloudModal').classList.contains('hidden') && el('inviteUrl').hidden)
-        renderChoices(selectedIds());
       const focus = id === sessionStorage.getItem(activeKey()) && store.activeTripId !== id;
       if (focus) selectTrip(id);
       else if (id === store.activeTripId || currentMainView === 'dashboard') refresh();
       else renderHeaderTripSelect();
+      if (firstLoad && !busy && !el('cloudModal').classList.contains('hidden') && el('inviteUrl').hidden) {
+        renderChoices(selectedIds());
+        if (focus) panel();
+      }
       if (entry.dirty) flush(id);
     }, () => {
       if (user !== account) return;
-      delete store.trips[id];
-      books.delete(id);
-      normalizeStore();
-      renderAll();
+      forget(id);
       showToast('行程讀取失敗，請確認共編權限後重新整理。');
     }));
+  }
+
+  function forget(id) {
+    if (!books.has(id)) return;
+    books.get(id).unsubscribe?.();
+    books.delete(id);
+    delete store.trips[id];
+    sessionStorage.removeItem(pendingKey(id));
+    const active = store.activeTripId === id;
+    normalizeStore();
+    if (active) {
+      sessionStorage.removeItem(activeKey());
+      resetExpenseForm();
+      document.querySelectorAll('[id$="Modal"]').forEach(modal=>modal.classList.add('hidden'));
+      showToast('此旅程已停止共編。');
+    }
+    renderAll();
   }
 
   async function join(code) {
@@ -167,8 +271,10 @@ const cloud = (() => {
       if (!Array.isArray(tripIds) || !tripIds.length || tripIds.length > 5 || (usedBy && usedBy !== uid)) throw Error();
       const refs = tripIds.map(memberRef);
       const memberships = await Promise.all(refs.map(r => tx.get(r)));
+      if (memberships.some(m => m.exists() && m.data().disabled)) throw Error();
       const missing = refs.filter((_, i) => !memberships[i].exists());
-      if (!missing.length) return tripIds[0];
+      if (!missing.length && usedBy === uid) return tripIds[0];
+      if (!missing.length) throw Error();
       if (usedBy) throw Error();
       tx.update(ref, {usedBy: uid});
       for (const ref of missing) tx.set(ref, {code});
@@ -205,17 +311,14 @@ const cloud = (() => {
     if (user !== account) return;
     stop.push(f.onSnapshot(f.collection(db, 'users', user.uid, 'books'), result => {
       if (account !== user) return;
-      if (!error && result.size && sessionStorage.getItem(activeKey()) === null) {
-        sessionStorage.setItem(activeKey(), result.docs[0].id);
+      const first = result.docs.find(doc => !doc.data().disabled);
+      if (!error && first && sessionStorage.getItem(activeKey()) === null) {
+        sessionStorage.setItem(activeKey(), first.id);
       }
       result.docChanges().forEach(change => {
         const id = change.doc.id;
-        if (change.type !== 'removed') return watch(id, account);
-        books.get(id)?.unsubscribe?.();
-        books.delete(id);
-        delete store.trips[id];
-        normalizeStore();
-        renderAll();
+        if (change.type !== 'removed' && !change.doc.data().disabled) return watch(id, account);
+        forget(id);
       });
     }, () => { openModal('cloudModal'); panel('無法讀取共編清單，請檢查 Firestore 規則。'); }));
     busy = false;
@@ -224,11 +327,13 @@ const cloud = (() => {
   }
 
   async function invite() {
-    if (busy || !user) return;
+    if (busy || !user || user.isAnonymous) return;
+    const label = el('inviteName').value.trim();
+    if (!label || label.length > 40) { el('inviteName').focus(); return alert('請填寫受邀旅伴稱呼。'); }
     const selected = selectedIds();
     if (!selected.length || selected.length > 5 || !selected.every(eligible)) return panel('請重新選擇可分享的旅程。', []);
     const names = selected.map(id => (shared(id) ? '共編' : '本機轉共編') + ' · ' + store.trips[id].tripTitle);
-    if (!confirm('授權一位旅伴編輯以下 ' + selected.length + ' 個旅程的所有消費、備註與旅伴名單？\n\n' + names.join('\n'))) return;
+    if (!confirm('邀請「' + label + '」編輯以下 ' + selected.length + ' 個旅程的消費與備註？分帳名單僅你能修改。\n\n' + names.join('\n'))) return;
     busy = true;
     panel('建立邀請中…', selected);
     try {
@@ -246,7 +351,7 @@ const cloud = (() => {
         batch.set(bookRef(id), {owner: user.uid, book});
         batch.set(memberRef(id), {code: null});
       }
-      batch.set(inviteRef(code), {tripIds, usedBy:null, expires:f.Timestamp.fromMillis(Date.now() + 7*86400000 - 60000)});
+      batch.set(inviteRef(code), {tripIds, issuer:user.uid, label, usedBy:null, expires:f.Timestamp.fromMillis(Date.now() + 7*86400000 - 60000)});
       await batch.commit();
       for (const [id, book] of copies) {
         if (!books.has(id)) watch(id, user);
@@ -262,6 +367,7 @@ const cloud = (() => {
       panel((copied ? '已複製連結。' : '請點選下方連結並複製。') + '包含 ' + tripIds.length + ' 個旅程，請私下傳給一位旅伴。', tripIds);
       el('inviteUrl').value = url;
       el('inviteUrl').hidden = false;
+      el('inviteName').value = '';
     } catch {
       busy = false;
       panel('無法建立邀請，請確認網路、權限與裝置時間。', selected);
@@ -286,8 +392,9 @@ const cloud = (() => {
       f = firestore;
       db = f.getFirestore(app);
       auth = api.getAuth(app);
-      await api.setPersistence(auth, api.browserSessionPersistence);
-      hint = pending ? '你收到旅程邀請，使用 Google 登入後即可加入。' : '登入後可選擇要分享的行程。';
+      await auth.authStateReady();
+      if (!auth.currentUser?.isAnonymous) await api.setPersistence(auth, api.browserSessionPersistence);
+      hint = pending ? '可使用 Google 或訪客身分加入。訪客僅限此瀏覽器，登出、清除網站資料或換裝置後需重新邀請。' : '登入後可選擇要分享的行程。';
       api.onAuthStateChanged(auth, connect);
       window.addEventListener('beforeunload', event => {
         if ([...books.values()].some(b => b.dirty)) {
@@ -302,15 +409,29 @@ const cloud = (() => {
     }
   }
 
+  async function guest() {
+    if (!pending || busy || user || !auth) return;
+    busy = true;
+    panel('正在使用訪客身分加入…');
+    try {
+      await api.setPersistence(auth, api.browserLocalPersistence);
+      await api.signInAnonymously(auth);
+    } catch {
+      busy = false;
+      await api.setPersistence(auth, api.browserSessionPersistence);
+      panel('訪客登入失敗，請確認瀏覽器允許網站儲存資料並重試。');
+    }
+  }
   async function login() {
     try { await api.signInWithPopup(auth, new api.GoogleAuthProvider()); }
     catch (err) { panel('登入未完成，請允許彈出視窗後重試。' + (err.code || '')); }
   }
   async function logout() {
+    if (user?.isAnonymous && !confirm('登出後訪客無法使用原連結重新加入，需重新邀請。確定登出？')) return;
     if (busy || [...books.values()].some(b => b.dirty)) return alert('請先完成同步再登出。');
     el('inviteUrl').value = '';
     await api.signOut(auth);
     location.reload();
   }
-  return {init, panel, status, login, logout, invite, shared, save};
+  return {init, panel, status, login, guest, logout, invite, shared, canManage, save};
 })();

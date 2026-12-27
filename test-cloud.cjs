@@ -41,6 +41,7 @@ async function verify(source) {
   cloud.books.set('shared_foreign',{owner:'another'});
   cloud.books.set('shared_owned',{owner:'host'});
   cloud.panel();
+  doc.getElementById('inviteName').value='小明';
   const boxes=elements.inviteTrips.children.map(row=>row.children[0]);
   assert(!boxes.some(box=>box.value==='shared_foreign'),'no re-sharing');
   assert(boxes.filter(b=>b.checked).length===1,'default selection');
@@ -52,6 +53,8 @@ async function verify(source) {
   assert(data.has('trips/'+id),'create');
   assert(!JSON.parse(storage.get('te_multi_trip_store_v2')).trips[id],'local isolation');
   cloud.setup('guest',api);
+  assert(!cloud.canManage(id),'recipient cannot manage roster');
+  assert(data.get('invites/'+code).issuer==='host' && data.get('invites/'+code).label==='小明','invite metadata');
   data.set('users/guest/books/shared_owned',{code:'previous'});
   assert(await cloud.join(code) === id,'join');
   assert(data.has('users/guest/books/'+id),'membership');
@@ -61,6 +64,10 @@ async function verify(source) {
   data.set('invites/legacy',{tripId:'old',usedBy:null});
   assert(await cloud.join('legacy')==='old','legacy');
   assert(await cloud.join(code) === id,'idempotence');
+  data.get('users/guest/books/'+id).disabled=true;
+  await cloud.join(code).then(()=>{throw Error('revoked link')},()=>{});
+  data.get('users/guest/books/'+id).disabled=false;
+  assert(await cloud.join(code)===id,'restore');
   cloud.setup('other',api);
   await cloud.join(code).then(()=>{throw Error('reuse')},()=>{});
   cloud.setup('host',api);

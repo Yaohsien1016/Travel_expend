@@ -5,9 +5,13 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
     function uid() { return request.auth.uid; }
+    function signedIn() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider in ['google.com','anonymous'];
+    }
     function trip(id) { return /databases/$(database)/documents/trips/$(id); }
     function member(id) {
-      return exists(/databases/$(database)/documents/users/$(uid())/books/$(id));
+      let path = /databases/$(database)/documents/users/$(uid())/books/$(id);
+      return exists(path) && get(path).data.get('disabled', false) == false;
     }
     function accepts(id, code) {
       let path = /databases/$(database)/documents/invites/$(code);
@@ -19,8 +23,13 @@ service cloud.firestore {
         && getAfter(path).data.usedBy == uid();
     }
     match /users/{user}/books/{id} {
-      allow read: if google() && user == uid();
-      allow create: if google() && user == uid()
+      function manager() { return google() && get(trip(id)).data.owner == uid(); }
+      allow read: if signedIn() && user == uid();
+      allow get: if manager();
+      allow update: if manager() && user != uid()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['disabled'])
+        && request.resource.data.disabled is bool;
+      allow create: if signedIn() && user == uid()
         && request.resource.data.keys().hasOnly(['code'])
         && (getAfter(trip(id)).data.owner == uid()
             || accepts(id, request.resource.data.code));
@@ -34,8 +43,9 @@ service cloud.firestore {
           && d.book.deletedIds is list && d.book.tripTitle is string;
       }
       allow create: if google() && valid() && request.resource.data.owner == uid();
-      allow get: if google() && member(id);
-      allow update: if google() && member(id) && valid()
+      allow get: if signedIn() && member(id);
+      allow update: if signedIn() && member(id) && valid()
+        && (resource.data.owner == uid() || request.resource.data.book.members == resource.data.book.members)
         && request.resource.data.owner == resource.data.owner;
     }
     match /invites/{code} {
@@ -46,20 +56,25 @@ service cloud.firestore {
       }
       function validSelection(d) {
         let ids = d.get('tripIds', []);
-        return d.keys().hasOnly(['tripIds','expires','usedBy'])
+        return d.keys().hasOnly(['tripIds','expires','usedBy','issuer','label'])
+          && d.issuer == uid() && d.label is string && d.label.size() > 0 && d.label.size() <= 40
           && ids is list && ids.size() >= 1 && ids.size() <= 5
           && ids.toSet().size() == ids.size()
           && owned(ids,0) && owned(ids,1) && owned(ids,2) && owned(ids,3) && owned(ids,4);
       }
-      allow get: if google();
+      allow get: if signedIn();
+      allow list: if google() && resource.data.issuer == uid();
+      allow delete: if google() && resource.data.issuer == uid() && resource.data.usedBy == null;
+      allow update: if google() && resource.data.issuer == uid()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['label'])
+        && request.resource.data.label is string && request.resource.data.label.size() > 0
+        && request.resource.data.label.size() <= 40;
       allow create: if google() && code.matches('[a-f0-9]{48}')
-        && (validSelection(request.resource.data)
-            || (request.resource.data.keys().hasOnly(['tripId','expires','usedBy'])
-                && getAfter(trip(request.resource.data.tripId)).data.owner == uid()))
+        && validSelection(request.resource.data)
         && request.resource.data.usedBy == null
         && request.resource.data.expires > request.time
         && request.resource.data.expires <= request.time + duration.value(7, 'd');
-      allow update: if google() && resource.data.usedBy == null
+      allow update: if signedIn() && resource.data.usedBy == null
         && resource.data.expires > request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy'])
         && request.resource.data.usedBy == uid();

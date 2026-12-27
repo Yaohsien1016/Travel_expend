@@ -322,7 +322,7 @@
           <div id="tabSettle" class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
             <div class="flex items-center justify-between mb-3">
               <h3 class="font-bold text-base text-slate-900">🤝 旅伴共同分帳與結算</h3>
-              <button onclick="openModal('memberModal')" class="text-xs font-bold text-teal-600 hover:underline">編輯旅伴名單</button>
+              <button id="editRoster" onclick="openModal('memberModal')" class="text-xs font-bold text-teal-600 hover:underline">編輯旅伴名單</button>
             </div>
             <div id="memberSummaryList" class="space-y-2 mb-4"></div>
             <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80">
@@ -448,7 +448,7 @@
       <div class="flex justify-between items-center mb-4">
         <h3 class="font-black text-lg text-slate-900 flex items-center gap-2">
           <span>👥</span>
-          <span>Google 登入與旅程共編</span>
+          <span>登入與旅程共編</span>
         </h3>
         <button onclick="closeModal('cloudModal')" class="text-slate-400 hover:text-slate-600 text-2xl font-bold">&times;</button>
       </div>
@@ -458,15 +458,26 @@
           <p id="account" class="font-bold text-teal-900 break-all"></p>
           <p id="cloudInfo" role="status"></p>
           <button id="login" onclick="cloud.login()" class="w-full bg-white border py-3 rounded-xl font-bold">使用 Google 登入</button>
+          <button hidden id="guestLogin" onclick="cloud.guest()" class="w-full bg-teal-700 text-white py-3 rounded-xl font-bold">免 Google 帳號・以訪客加入</button>
+          <div hidden id="accessPanel" class="bg-white p-3 rounded-xl space-y-2">
+            <h4 id="accessTitle" class="font-bold text-slate-900"></h4>
+            <button class="text-teal-700 font-bold underline" onclick="closeModal('cloudModal');openModal('memberModal')">設定分帳旅伴名單</button>
+            <p class="text-xs">分帳名單與登入權限分開管理。停用只影響目前旅程，作廢連結則涵蓋整份邀請。</p>
+            <div id="accessList" class="space-y-2" aria-live="polite"></div>
+          </div>
           <fieldset id="invitePicker" hidden>
-            <legend class="font-bold text-teal-900">選擇要分享的旅程</legend>
+            <legend class="font-bold text-teal-900">邀請旅伴 · 選擇要分享的旅程</legend>
+            <p class="text-xs">取得連結的人可用訪客身分加入，稱呼不作身分驗證。請私下傳送。</p>
+            <label class="block mt-2">受邀旅伴稱呼（供管理權限時辨識）
+              <input id="inviteName" maxlength="40" placeholder="例如：小明" class="block mt-1 w-full border rounded-lg p-2">
+            </label>
             <p class="my-2 text-xs">每個連結限一人、七天內使用。只新增勾選旅程的編輯權，既有權限不變。本機旅程會建立雲端副本。</p>
             <div id="inviteTrips" class="max-h-48 overflow-y-auto divide-y rounded-lg bg-white"></div>
             <p id="inviteCount" aria-live="polite" class="mt-2 text-xs font-bold"></p>
           </fieldset>
           <button id="invite" onclick="cloud.invite()" class="w-full bg-teal-700 text-white py-3 rounded-xl font-bold disabled:opacity-50">建立單人邀請連結</button>
           <input hidden readonly id="inviteUrl" aria-label="邀請連結" onclick="this.select()" class="w-full p-2 rounded-lg">
-          <button id="logout" onclick="cloud.logout()" class="text-slate-600 underline">登出 Google</button>
+          <button id="logout" onclick="cloud.logout()" class="text-slate-600 underline">登出</button>
         </section>
 
         <hr class="border-slate-200">
@@ -655,7 +666,7 @@
   </div>
 
   <script src="js/firebase-config.js"></script>
-  <script src="js/cloud.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/cloud.js?v=guest1"></script>
+  <script src="js/app.js?v=guest1"></script>
 </body>
 </html>
