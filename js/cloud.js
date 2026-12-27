@@ -7,6 +7,27 @@ const cloud = (() => {
   const stop = [];
   let auth, api, db, f, user, pending, busy = false;
   let hint = '正在連線…';
+  let unlocked = false;
+  function lock(message, retry = false) {
+    unlocked = false;
+    const root = el('privateApp');
+    root.hidden = root.inert = true;
+    el('loginGate').hidden = false;
+    el('gateStatus').textContent = message || hint;
+    el('gateGoogle').hidden = !!user;
+    el('gateGoogle').disabled = !auth || busy || retry;
+    el('gateGuest').hidden = !!user || !pending || !auth || retry;
+    el('gateGuest').disabled = busy;
+    el('gateExit').hidden = !user || busy;
+    el('gateRetry').hidden = !retry;
+  }
+
+  function clearLedger() {
+    stop.splice(0).forEach(unsubscribe => unsubscribe());
+    books.clear();
+    store = null;
+    el('privateApp').replaceChildren();
+  }
   const bookRef = id => f.doc(db, 'trips', id);
   const memberRef = id => f.doc(db, 'users', user.uid, 'books', id);
   const inviteRef = code => f.doc(db, 'invites', code);
@@ -182,6 +203,7 @@ const cloud = (() => {
   }
 
   function panel(message, selected) {
+    if (!unlocked) return lock(message);
     const entry = books.get(store.activeTripId);
     el('account').textContent = user ? user.email || '訪客 · ' + user.uid.slice(-6) : '尚未登入';
     el('guestLogin').hidden = !!user || !pending || !auth;
@@ -206,7 +228,8 @@ const cloud = (() => {
   function save(changed) {
     const id = store.activeTripId;
     const trips = Object.fromEntries(Object.entries(store.trips).filter(([key]) => !shared(key)));
-    localStorage.setItem(STORE_KEY, JSON.stringify({
+    if (!user) return;
+    localStorage.setItem(accountStoreKey(user.uid), JSON.stringify({
       ...store, trips, activeTripId: shared(id) ? Object.keys(trips)[0] : id
     }));
     if (user) sessionStorage.setItem(activeKey(), shared(id) ? id : '');
@@ -323,19 +346,25 @@ const cloud = (() => {
 
   async function connect(account) {
     if (user === account) return;
-    if (user) {
-      stop.splice(0).forEach(unsubscribe => unsubscribe());
-      for (const id of books.keys()) delete store.trips[id];
-      books.clear();
-      normalizeStore();
-      resetExpenseForm();
-      renderAll();
-    }
+    const previous = user;
     user = account;
-    el('cloudBanner').classList.toggle('hidden', !!user || !!localStorage.getItem('te_hide_banner'));
-    if (!user) return panel();
-    busy = true;
-    panel('載入共編行程…');
+    busy = !!account;
+    lock(account ? '正在驗證帳號與行程權限…' : hint);
+    if (previous) clearLedger();
+    if (!account) return;
+    try {
+      await account.getIdToken(true);
+      if (user !== account) return;
+      await loadAuthorizedLedger(account);
+    } catch {
+      if (user !== account) return;
+      busy = false;
+      lock('無法驗證登入或行程權限，請重新連線或切換帳號。', true);
+      clearLedger();
+    }
+  }
+
+  async function loadAuthorizedLedger(account) {
     let error;
     if (pending) {
       try {
@@ -348,8 +377,26 @@ const cloud = (() => {
       }
     }
     if (user !== account) return;
-    stop.push(f.onSnapshot(f.collection(db, 'users', user.uid, 'books'), result => {
+    const membership = f.collection(db, 'users', user.uid, 'books');
+    const allowed = result => result.docs.some(doc => !doc.data().disabled);
+    const initial = await f.getDocsFromServer(membership);
+    if (user !== account) return;
+    if (account.isAnonymous && !allowed(initial)) {
+      busy = false;
+      return lock(error || '目前沒有可存取的旅程，請向邀請人確認權限。', true);
+    }
+    startLedger(account.uid);
+    unlocked = true;
+    el('privateApp').hidden = el('privateApp').inert = false;
+    el('loginGate').hidden = true;
+    stop.push(f.onSnapshot(membership, result => {
       if (account !== user) return;
+      if (account.isAnonymous && !allowed(result) && !result.metadata.fromCache && !result.metadata.hasPendingWrites) {
+        busy = false;
+        lock('目前沒有可存取的旅程，權限恢復後請重新連線。', true);
+        clearLedger();
+        return;
+      }
       const first = result.docs.find(doc => !doc.data().disabled);
       if (!error && first && sessionStorage.getItem(activeKey()) === null) {
         sessionStorage.setItem(activeKey(), first.id);
@@ -359,10 +406,15 @@ const cloud = (() => {
         if (change.type !== 'removed' && !change.doc.data().disabled) return watch(id, account);
         forget(id);
       });
-    }, () => { openModal('cloudModal'); panel('無法讀取共編清單，請檢查 Firestore 規則。'); }));
+    }, () => {
+      if (user !== account) return;
+      lock('無法確認共編權限，請重新連線。', true);
+      clearLedger();
+    }));
     busy = false;
     panel(error);
-    if (!error) closeModal('cloudModal');
+    if (error) el('cloudModal').classList.remove('hidden');
+    else closeModal('cloudModal');
   }
 
   async function invite() {
@@ -414,14 +466,14 @@ const cloud = (() => {
   }
 
   async function init() {
+    window.addEventListener('pagehide', () => lock('正在確認登入狀態…'));
+    window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
     window.addEventListener('hashchange', () => {
       if (/^#invite=[a-f0-9]{48}$/.test(location.hash)) location.reload();
     });
     pending = /^#invite=([a-f0-9]{48})$/.exec(location.hash)?.[1];
-    if (pending) openModal('cloudModal');
     if (!cfg?.apiKey || !cfg.projectId || !cfg.authDomain) {
-      hint = '管理員尚未啟用 Google 登入，目前可使用本機記帳。';
-      return panel();
+      return lock('尚未設定登入服務，請聯絡管理員。', true);
     }
     try {
       const base = 'https://www.gstatic.com/firebasejs/11.10.0/firebase-';
@@ -432,8 +484,12 @@ const cloud = (() => {
       db = f.getFirestore(app);
       auth = api.getAuth(app);
       await auth.authStateReady();
-      if (!auth.currentUser?.isAnonymous) await api.setPersistence(auth, api.browserSessionPersistence);
-      hint = pending ? '可使用 Google 或訪客身分加入。訪客僅限此瀏覽器，登出、清除網站資料或換裝置後需重新邀請。' : '登入後可選擇要分享的行程。';
+      // Do not silently reuse a guest session saved by a previous browser-wide release.
+      if (auth.currentUser?.isAnonymous && sessionStorage.getItem('te_guest_session') !== auth.currentUser.uid) {
+        await api.signOut(auth);
+      }
+      await api.setPersistence(auth, api.browserSessionPersistence);
+      hint = pending ? '使用 Google 或訪客身分登入。訪客關閉分頁或登出後需重新邀請。' : '登入後才能查看行程與帳目。受邀訪客請從邀請連結登入。';
       api.onAuthStateChanged(auth, connect);
       window.addEventListener('beforeunload', event => {
         if ([...books.values()].some(b => b.dirty)) {
@@ -443,8 +499,7 @@ const cloud = (() => {
       });
       window.addEventListener('online', () => books.forEach((_, id) => flush(id)));
     } catch {
-      hint = 'Google 登入載入失敗，請檢查網路及 Firebase 設定。';
-      panel();
+      lock('登入服務載入失敗，請檢查網路。', true);
     }
   }
 
@@ -453,11 +508,10 @@ const cloud = (() => {
     busy = true;
     panel('正在使用訪客身分加入…');
     try {
-      await api.setPersistence(auth, api.browserLocalPersistence);
-      await api.signInAnonymously(auth);
+      const result = await api.signInAnonymously(auth);
+      sessionStorage.setItem('te_guest_session', result.user.uid);
     } catch {
       busy = false;
-      await api.setPersistence(auth, api.browserSessionPersistence);
       panel('訪客登入失敗，請確認瀏覽器允許網站儲存資料並重試。');
     }
   }
@@ -508,9 +562,14 @@ const cloud = (() => {
   async function logout() {
     if (user?.isAnonymous && !confirm('登出後訪客無法使用原連結重新加入，需重新邀請。確定登出？')) return;
     if (busy || [...books.values()].some(b => b.dirty)) return alert('請先完成同步再登出。');
-    el('inviteUrl').value = '';
-    await api.signOut(auth);
-    location.reload();
+    lock('正在登出…');
+    try {
+      await api.signOut(auth);
+      sessionStorage.removeItem('te_guest_session');
+      location.reload();
+    } catch {
+      lock('登出失敗，請重試。', true);
+    }
   }
   return {init, panel, status, login, guest, logout, invite, shared, canManage, save, createTrip, requireCreator, deleteAccount};
 })();

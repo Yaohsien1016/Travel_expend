@@ -26,8 +26,8 @@ async function verify(source) {
   const storage = new Map();
   const cache = {setItem:(k,v)=>storage.set(k,v), getItem:k=>storage.get(k)??null,removeItem:k=>storage.delete(k)};
   const make = new Function('window','document','localStorage','sessionStorage','crypto','location','navigator','confirm',
-    source.replace('return {init, panel,', 'return {setup(uid,fire,isAnonymous=false){user={uid,isAnonymous};f=fire}, join, books, flush, init, panel,') +
-    '\nrenderAll=resetExpenseForm=showToast=()=>{}; return {cloud,store,mergeTrips};');
+    source.replace('return {init, panel,', 'return {setup(uid,fire,isAnonymous=false){user={uid,isAnonymous};unlocked=true;f=fire}, join, books, flush, init, panel,') +
+    '\nstore=createDefaultSeedStore();renderAll=resetExpenseForm=showToast=()=>{}; return {cloud,store,mergeTrips};');
   const elements = {};
   const element = () => ({children:[], append(...items){this.children.push(...items)},
     replaceChildren(){this.children=[]},
@@ -52,7 +52,7 @@ async function verify(source) {
   const id = 'shared_abc1';
   assert(serial===2 && data.get('invites/'+code).tripIds.length===3,'only selected copies');
   assert(data.has('trips/'+id),'create');
-  assert(!JSON.parse(storage.get('te_multi_trip_store_v2')).trips[id],'local isolation');
+  assert(!JSON.parse(storage.get('te_multi_trip_store_v2:host')).trips[id],'local isolation');
   cloud.setup('guest',api);
   assert(!cloud.canManage(id),'recipient cannot manage roster');
   assert(data.get('invites/'+code).issuer==='host' && data.get('invites/'+code).label==='小明','invite metadata');
@@ -85,7 +85,7 @@ async function verify(source) {
   assert(cloud.shared(created) && data.get('trips/'+created).owner==='host','cloud by default');
   assert(data.get('users/host/books/'+created).code===null,'owner membership');
   assert(!data.get('trips/'+created).book.expenses.length,'no copied expenses');
-  assert(!JSON.parse(storage.get('te_multi_trip_store_v2')).trips[created],'no local copy');
+  assert(!JSON.parse(storage.get('te_multi_trip_store_v2:host')).trips[created],'no local copy');
   const before = Object.keys(store.trips).length;
   cloud.setup('guest',api,true);
   await cloud.createTrip(original).then(()=>{throw Error('guest created trip')},()=>{});

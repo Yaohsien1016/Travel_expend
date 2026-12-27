@@ -3,7 +3,7 @@
 // =========================================================================
 
 const STORE_KEY = 'te_multi_trip_store_v2';
-const LEGACY_CACHE_KEY = 'ww_travel_expend_cache';
+const accountStoreKey = uid => STORE_KEY + ':' + uid;
 
 const CATEGORIES = [
   { id: '餐飲美食', icon: '🍽️', color: '#F43F5E' },
@@ -49,83 +49,14 @@ const DEFAULT_RATES = {
 };
 
 function createDefaultSeedStore() {
-  const now = new Date().toISOString();
   return {
-    version: 2,
-    activeTripId: 'trip_samui_2026',
-    editorName: '阿賢',
-    tripsIndexUpdatedAt: now,
-    deletedTripIds: [],
-    trips: {
-      trip_samui_2026: {
-        id: 'trip_samui_2026',
-        tripTitle: '蘇美島 8天7夜自由行',
-        destination: '泰國 蘇美島',
-        startDate: '2026-12-04',
-        endDate: '2026-12-11',
-        defaultCurrency: 'THB',
-        budgetTwd: 80000,
-        members: ['阿賢', 'Aling'],
-        rates: { ...DEFAULT_RATES },
-        ratesUpdatedAt: '2026-12-06T04:36:15.984Z',
-        updatedAt: '2026-12-06T04:36:15.984Z',
-        deletedIds: [],
-        expenses: [
-          {
-            id: 'tx_1796467031253_h6c0',
-            date: '2026-12-05',
-            title: '計程車',
-            category: '交通接駁',
-            currency: 'THB',
-            amount: 250,
-            rateUsed: 0.95,
-            customRate: null,
-            payer: '阿賢',
-            split: 'SHARED',
-            splitMembers: [],
-            note: '',
-            createdBy: '阿賢',
-            updatedAt: '2026-12-06T04:36:15.984Z'
-          },
-          {
-            id: 'tx_1796463952467_71b6',
-            date: '2026-12-04',
-            title: '早餐',
-            category: '餐飲美食',
-            currency: 'TWD',
-            amount: 650,
-            rateUsed: 1,
-            customRate: null,
-            payer: '阿賢',
-            split: 'SHARED',
-            splitMembers: [],
-            note: '',
-            createdBy: '阿賢',
-            updatedAt: '2026-12-06T04:36:15.984Z'
-          },
-          {
-            id: 'tx_1796467149356_uesl',
-            date: '2026-12-04',
-            title: '礦泉水',
-            category: '交通接駁',
-            currency: 'THB',
-            amount: 70,
-            rateUsed: 0.95,
-            customRate: null,
-            payer: '阿賢',
-            split: 'SHARED',
-            splitMembers: [],
-            note: '',
-            createdBy: '阿賢',
-            updatedAt: '2026-12-06T04:36:15.984Z'
-          }
-        ]
-      }
-    }
+    version: 2, activeTripId: 'local_blank', editorName: '我',
+    tripsIndexUpdatedAt: new Date().toISOString(), deletedTripIds: [],
+    trips: {local_blank: normalizeTrip({id:'local_blank', tripTitle:'空白帳本', members:['我'], expenses:[]})}
   };
 }
 
-let store = createDefaultSeedStore();
+let store = null;
 let currentMainView = 'trip';
 let currentMobileTab = 'add';
 let currentChartMode = 'category';
@@ -137,70 +68,31 @@ let dashboardChartInstance = null;
 // =========================================================================
 // 1. 初始化與資料遷移
 // =========================================================================
-window.addEventListener('DOMContentLoaded', () => {
-  loadLocalData();
+window.addEventListener('DOMContentLoaded', () => cloud.init());
+
+function startLedger(uid) {
+  const root = document.getElementById('privateApp');
+  root.replaceChildren(document.getElementById('appTemplate').content.cloneNode(true));
+  store = createDefaultSeedStore();
+  // Never assign legacy, device-wide data to whichever person signs in first.
+  const saved = localStorage.getItem(accountStoreKey(uid));
+  if (saved) {
+    try {
+      const parsed = JSON.parse(saved);
+      if (parsed?.trips && Object.keys(parsed.trips).length) {
+        store = parsed;
+        normalizeStore();
+      }
+    } catch { store = createDefaultSeedStore(); }
+  }
   document.getElementById('inDate').value = new Date().toISOString().split('T')[0];
-  if (localStorage.getItem('te_hide_banner')) document.getElementById('cloudBanner').classList.add('hidden');
+  document.getElementById('cloudBanner').classList.add('hidden');
   renderCategoryButtons();
   renderAll();
   initMobileLayout();
-  cloud.init();
-});
-
-function loadLocalData() {
-  const savedStore = localStorage.getItem(STORE_KEY);
-  if (savedStore) {
-    try {
-      const parsed = JSON.parse(savedStore);
-      if (parsed && parsed.trips && Object.keys(parsed.trips).length > 0) {
-        store = parsed;
-        normalizeStore();
-        return;
-      }
-    } catch (e) {}
-  }
-
-  const legacyRaw = localStorage.getItem(LEGACY_CACHE_KEY);
-  if (legacyRaw) {
-    try {
-      const legacy = JSON.parse(legacyRaw);
-      if (legacy && Array.isArray(legacy.expenses)) {
-        const migratedId = 'trip_samui_2026';
-        store = {
-          version: 2,
-          activeTripId: migratedId,
-          editorName: (legacy.members && legacy.members[0]) || '旅伴',
-          tripsIndexUpdatedAt: legacy.updatedAt || new Date().toISOString(),
-          deletedTripIds: [],
-          trips: {
-            [migratedId]: normalizeTrip({
-              id: migratedId,
-              tripTitle: legacy.tripTitle || '蘇美島 8天7夜自由行',
-              destination: '旅遊行程',
-              startDate: legacy.expenses.length ? legacy.expenses[legacy.expenses.length - 1].date : new Date().toISOString().split('T')[0],
-              endDate: legacy.expenses.length ? legacy.expenses[0].date : new Date().toISOString().split('T')[0],
-              defaultCurrency: 'THB',
-              budgetTwd: legacy.budgetTwd || 80000,
-              members: legacy.members || ['阿賢', 'Aling'],
-              rates: { ...DEFAULT_RATES, ...(legacy.rates || {}) },
-              updatedAt: legacy.updatedAt || new Date().toISOString(),
-              deletedIds: [],
-              expenses: legacy.expenses
-            })
-          }
-        };
-        saveLocalStore(false);
-        return;
-      }
-    } catch (e) {}
-  }
-
-  normalizeStore();
-  saveLocalStore(false);
 }
-
 function normalizeTrip(trip) {
-  const members = Array.isArray(trip.members) && trip.members.length ? trip.members : ['阿賢'];
+  const members = Array.isArray(trip.members) && trip.members.length ? trip.members : ['我'];
   const rates = { ...DEFAULT_RATES, ...(trip.rates || {}), TWD: 1 };
   const expenses = Array.isArray(trip.expenses) ? trip.expenses.map(tx => ({
     id: tx.id || ('tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
@@ -715,7 +607,7 @@ async function createNewTrip() {
       tripTitle: title,
       destination: dest,
       startDate, endDate, defaultCurrency, budgetTwd,
-      members: members.length ? members : ['阿賢'],
+      members: members.length ? members : ['我'],
       rates: { ...getActiveTrip().rates },
       ratesUpdatedAt: getActiveTrip().ratesUpdatedAt || ''
     });

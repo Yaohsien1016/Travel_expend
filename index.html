@@ -2,6 +2,8 @@
 <html lang="zh-TW">
 <head>
   <meta charset="UTF-8" />
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0D9488" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -14,6 +16,13 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
   <style>
+    [hidden] { display: none !important; }
+    #loginGate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: radial-gradient(ellipse at top, #ccfbf1, #f8fafc 70%); }
+    #loginGate section { width: min(100%, 380px); padding: 32px; border: 1px solid #e2e8f0; border-radius: 24px; background: white; box-shadow: 0 16px 52px #134e4a12; }
+    #loginGate button { width: 100%; padding: 13px; border-radius: 12px; background: #0f766e; color: white; font-weight: 700; margin-top: 12px; }
+    #loginGate button:disabled { opacity: .55; }
+    #loginGate #gateGuest, #loginGate #gateExit { color: #115e59; background: #f0fdfa; }
+    #privateApp { display: contents; }
     body {
       font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       background-color: #F8FAFC;
@@ -31,6 +40,20 @@
   </style>
 </head>
 <body class="min-h-screen flex flex-col pb-24 lg:pb-10">
+  <main id="loginGate">
+    <section aria-labelledby="gateTitle">
+      <div class="font-bold text-teal-700 text-sm tracking-wide">Travel Expend</div>
+      <h1 id="gateTitle" class="text-2xl font-bold mt-3">登入旅遊帳本</h1>
+      <p id="gateStatus" role="status" class="text-sm text-slate-600 mt-3 mb-4 leading-relaxed">正在確認登入狀態…</p>
+      <button id="gateGoogle" disabled onclick="cloud.login()">使用 Google 登入</button>
+      <button id="gateGuest" hidden onclick="cloud.guest()">以訪客身分登入並加入</button>
+      <button id="gateExit" hidden onclick="cloud.logout()">登出並切換帳號</button>
+      <button id="gateRetry" hidden onclick="location.reload()">重新連線</button>
+      <noscript>請啟用 JavaScript 以登入。</noscript>
+    </section>
+  </main>
+  <div id="privateApp" hidden inert></div>
+  <template id="appTemplate">
 
   <!-- 頂部導覽列 -->
   <header class="bg-white/95 backdrop-blur border-b border-slate-200 sticky top-0 z-30 shadow-sm">
@@ -520,7 +543,7 @@
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-600 mb-1">目的地</label>
-            <input type="text" id="cfgTripDest" placeholder="例如：泰國 蘇美島" class="w-full px-3 py-2 border border-slate-200 rounded-xl font-bold text-sm">
+            <input type="text" id="cfgTripDest" placeholder="例如：日本 東京" class="w-full px-3 py-2 border border-slate-200 rounded-xl font-bold text-sm">
           </div>
         </div>
 
@@ -626,7 +649,7 @@
         </div>
         <div>
           <label class="block text-xs font-bold text-slate-600 mb-1">同行旅伴（逗號分隔）</label>
-          <input type="text" id="newTripMembers" value="阿賢, Aling" class="w-full px-3 py-2 border border-slate-200 rounded-xl font-bold">
+          <input type="text" id="newTripMembers" value="我, 旅伴" class="w-full px-3 py-2 border border-slate-200 rounded-xl font-bold">
         </div>
         <button id="createCloudTrip" onclick="createNewTrip()" class="w-full py-3 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl mt-2 disabled:opacity-50">
           建立雲端行程
@@ -643,7 +666,7 @@
         <button onclick="closeModal('memberModal')" class="text-slate-400 hover:text-slate-600 text-2xl font-bold">&times;</button>
       </div>
       <p class="text-xs text-slate-500 mb-3">輸入所有參與分帳的旅伴名稱（以逗號分隔），系統會自動計算全員均分與墊付差額。</p>
-      <input type="text" id="cfgMembersInput" placeholder="阿賢, Aling"
+      <input type="text" id="cfgMembersInput" placeholder="我, 旅伴"
         class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm font-bold mb-4">
       <button onclick="saveMembers()" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">
         更新旅伴名單並同步
@@ -669,8 +692,9 @@
     </div>
   </div>
 
+  </template>
   <script src="js/firebase-config.js"></script>
-  <script src="js/cloud.js?v=cloud2"></script>
-  <script src="js/app.js?v=cloud2"></script>
+  <script src="js/cloud.js?v=private1"></script>
+  <script src="js/app.js?v=private1"></script>
 </body>
 </html>
