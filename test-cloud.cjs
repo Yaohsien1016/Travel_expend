@@ -27,17 +27,39 @@ async function verify(source) {
   const make = new Function('window','document','localStorage','sessionStorage','crypto','location','navigator','confirm',
     source.replace('return {init, panel,', 'return {setup(uid,fire){user={uid};f=fire}, join, books, flush, init, panel,') +
     '\nrenderAll=resetExpenseForm=showToast=()=>{}; return {cloud,store,mergeTrips};');
-  const {cloud,store,mergeTrips} = make({addEventListener(){}},{getElementById:()=>({})},cache,cache,
-    {randomUUID:()=> 'abc',getRandomValues:x=>x},{origin:'https://test',pathname:'/'},{},()=>true);
+  const elements = {};
+  const element = () => ({children:[], append(...items){this.children.push(...items)},
+    replaceChildren(){this.children=[]},
+    querySelectorAll(){return this.children.map(row=>row.children[0]).filter(box=>box.checked)}});
+  const doc = {getElementById:id=>elements[id]??=element(),createElement:element};
+  let serial=0;
+  const {cloud,store,mergeTrips} = make({addEventListener(){}},doc,cache,cache,
+    {randomUUID:()=> 'abc'+(++serial),getRandomValues:x=>x},{origin:'https://test',pathname:'/'},{},()=>true);
   cloud.setup('host',api);
+  const original=store.trips[store.activeTripId];
+  for (const id of ['second','excluded','shared_foreign','shared_owned']) store.trips[id]={...original,id};
+  cloud.books.set('shared_foreign',{owner:'another'});
+  cloud.books.set('shared_owned',{owner:'host'});
+  cloud.panel();
+  const boxes=elements.inviteTrips.children.map(row=>row.children[0]);
+  assert(!boxes.some(box=>box.value==='shared_foreign'),'no re-sharing');
+  assert(boxes.filter(b=>b.checked).length===1,'default selection');
+  for(const box of boxes) if(['second','shared_owned'].includes(box.value)) box.checked=true;
   await cloud.invite();
   const code = '0'.repeat(48);
-  const id = 'shared_abc';
+  const id = 'shared_abc1';
+  assert(serial===2 && data.get('invites/'+code).tripIds.length===3,'only selected copies');
   assert(data.has('trips/'+id),'create');
   assert(!JSON.parse(storage.get('te_multi_trip_store_v2')).trips[id],'local isolation');
   cloud.setup('guest',api);
+  data.set('users/guest/books/shared_owned',{code:'previous'});
   assert(await cloud.join(code) === id,'join');
   assert(data.has('users/guest/books/'+id),'membership');
+  assert(data.has('users/guest/books/shared_abc2'),'second trip');
+  assert(data.get('users/guest/books/shared_owned').code==='previous','existing access untouched');
+  assert(!data.has('users/guest/books/excluded')&&!data.has('users/guest/books/shared_foreign'),'isolation');
+  data.set('invites/legacy',{tripId:'old',usedBy:null});
+  assert(await cloud.join('legacy')==='old','legacy');
   assert(await cloud.join(code) === id,'idempotence');
   cloud.setup('other',api);
   await cloud.join(code).then(()=>{throw Error('reuse')},()=>{});

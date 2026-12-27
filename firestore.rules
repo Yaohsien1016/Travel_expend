@@ -12,7 +12,8 @@ service cloud.firestore {
     function accepts(id, code) {
       let path = /databases/$(database)/documents/invites/$(code);
       return code is string && code.matches('[a-f0-9]{48}')
-        && get(path).data.tripId == id
+        && (get(path).data.get('tripId', '') == id
+            || id in get(path).data.get('tripIds', []))
         && get(path).data.usedBy == null
         && get(path).data.expires > request.time
         && getAfter(path).data.usedBy == uid();
@@ -38,10 +39,23 @@ service cloud.firestore {
         && request.resource.data.owner == resource.data.owner;
     }
     match /invites/{code} {
+      function owned(ids, i) {
+        return ids.size() <= i || (ids[i] is string
+          && ids[i].matches('shared_[a-zA-Z0-9_-]+')
+          && getAfter(trip(ids[i])).data.owner == uid());
+      }
+      function validSelection(d) {
+        let ids = d.get('tripIds', []);
+        return d.keys().hasOnly(['tripIds','expires','usedBy'])
+          && ids is list && ids.size() >= 1 && ids.size() <= 5
+          && ids.toSet().size() == ids.size()
+          && owned(ids,0) && owned(ids,1) && owned(ids,2) && owned(ids,3) && owned(ids,4);
+      }
       allow get: if google();
       allow create: if google() && code.matches('[a-f0-9]{48}')
-        && request.resource.data.keys().hasOnly(['tripId','expires','usedBy'])
-        && getAfter(trip(request.resource.data.tripId)).data.owner == uid()
+        && (validSelection(request.resource.data)
+            || (request.resource.data.keys().hasOnly(['tripId','expires','usedBy'])
+                && getAfter(trip(request.resource.data.tripId)).data.owner == uid()))
         && request.resource.data.usedBy == null
         && request.resource.data.expires > request.time
         && request.resource.data.expires <= request.time + duration.value(7, 'd');

@@ -458,7 +458,13 @@
           <p id="account" class="font-bold text-teal-900 break-all"></p>
           <p id="cloudInfo" role="status"></p>
           <button id="login" onclick="cloud.login()" class="w-full bg-white border py-3 rounded-xl font-bold">使用 Google 登入</button>
-          <button id="invite" onclick="cloud.invite()" class="w-full bg-teal-700 text-white py-3 rounded-xl font-bold">建立邀請連結</button>
+          <fieldset id="invitePicker" hidden>
+            <legend class="font-bold text-teal-900">選擇要分享的旅程</legend>
+            <p class="my-2 text-xs">每個連結限一人、七天內使用。只新增勾選旅程的編輯權，既有權限不變。本機旅程會建立雲端副本。</p>
+            <div id="inviteTrips" class="max-h-48 overflow-y-auto divide-y rounded-lg bg-white"></div>
+            <p id="inviteCount" aria-live="polite" class="mt-2 text-xs font-bold"></p>
+          </fieldset>
+          <button id="invite" onclick="cloud.invite()" class="w-full bg-teal-700 text-white py-3 rounded-xl font-bold disabled:opacity-50">建立單人邀請連結</button>
           <input hidden readonly id="inviteUrl" aria-label="邀請連結" onclick="this.select()" class="w-full p-2 rounded-lg">
           <button id="logout" onclick="cloud.logout()" class="text-slate-600 underline">登出 Google</button>
         </section>

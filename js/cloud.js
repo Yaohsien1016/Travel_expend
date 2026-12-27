@@ -20,15 +20,55 @@ const cloud = (() => {
     else updateSyncStatus('connected', '共編行程 · 已同步');
   }
 
-  function panel(message) {
+  const eligible = id => Object.hasOwn(store.trips, id) &&
+    (!shared(id) || books.get(id).owner === user?.uid);
+  const selectedIds = () => Array.from(el('inviteTrips').querySelectorAll('input:checked'), box => box.value);
+
+  function updateSelection() {
+    const count = selectedIds().length;
+    el('inviteCount').textContent = '已選 ' + count + ' 個旅程 · 每次可選 1 至 5 個';
+    el('invite').disabled = busy || !count || count > 5;
+    el('inviteUrl').hidden = true;
+    el('inviteUrl').value = '';
+  }
+
+  function renderChoices(selected = [store.activeTripId]) {
+    const list = el('inviteTrips');
+    list.replaceChildren();
+    for (const trip of Object.values(store.trips)) {
+      if (!eligible(trip.id)) continue;
+      const row = document.createElement('label');
+      row.className = 'flex items-center gap-3 px-3 py-3 cursor-pointer';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.className = 'w-4 h-4 accent-teal-700 shrink-0';
+      box.value = trip.id;
+      box.checked = selected.includes(trip.id);
+      box.onchange = () => {
+        if (selectedIds().length > 5) {
+          box.checked = false;
+          showToast('每次最多選 5 個旅程，更多旅程請另建連結。');
+        }
+        el('cloudInfo').textContent = '請確認旅程與日期後建立連結。';
+        updateSelection();
+      };
+      const name = document.createElement('span');
+      name.textContent = [shared(trip.id) ? '共編' : '本機', trip.tripTitle, trip.startDate].filter(Boolean).join(' · ');
+      row.append(box, name);
+      list.append(row);
+    }
+    updateSelection();
+  }
+
+  function panel(message, selected) {
     const entry = books.get(store.activeTripId);
     el('account').textContent = user ? user.email : '尚未登入';
     el('login').hidden = !!user;
     el('login').disabled = !auth || busy;
     el('logout').hidden = !user;
-    el('invite').hidden = !user || (!!entry && entry.owner !== user.uid);
-    el('invite').disabled = busy;
-    el('invite').textContent = entry ? '建立新的單人邀請連結' : '建立共編副本並邀請旅伴';
+    el('invite').hidden = el('invitePicker').hidden = !user;
+    el('invitePicker').disabled = busy;
+    if (user) renderChoices(selected);
     el('inviteUrl').hidden = true;
     el('cloudInfo').textContent = message || (!user ? hint :
       '「' + getActiveTrip().tripTitle + '」' + (!entry ?
@@ -97,8 +137,11 @@ const cloud = (() => {
     books.set(id, entry);
     stop.push(entry.unsubscribe = f.onSnapshot(bookRef(id), snap => {
       if (user !== account || snap.metadata.hasPendingWrites || !snap.exists()) return;
+      const firstLoad = !entry.owner;
       entry.owner = snap.data().owner;
       store.trips[id] = entry.dirty || normalizeTrip({...snap.data().book, id});
+      if (firstLoad && !busy && !el('cloudModal').classList.contains('hidden') && el('inviteUrl').hidden)
+        renderChoices(selectedIds());
       const focus = id === sessionStorage.getItem(activeKey()) && store.activeTripId !== id;
       if (focus) selectTrip(id);
       else if (id === store.activeTripId || currentMainView === 'dashboard') refresh();
@@ -120,13 +163,16 @@ const cloud = (() => {
     return f.runTransaction(db, async tx => {
       const snap = await tx.get(ref);
       if (!snap.exists()) throw Error();
-      const {tripId, usedBy} = snap.data();
-      const membership = memberRef(tripId);
-      if ((await tx.get(membership)).exists()) return tripId;
+      const {tripId, tripIds = [tripId], usedBy} = snap.data();
+      if (!Array.isArray(tripIds) || !tripIds.length || tripIds.length > 5 || (usedBy && usedBy !== uid)) throw Error();
+      const refs = tripIds.map(memberRef);
+      const memberships = await Promise.all(refs.map(r => tx.get(r)));
+      const missing = refs.filter((_, i) => !memberships[i].exists());
+      if (!missing.length) return tripIds[0];
       if (usedBy) throw Error();
       tx.update(ref, {usedBy: uid});
-      tx.set(membership, {code});
-      return tripId;
+      for (const ref of missing) tx.set(ref, {code});
+      return tripIds[0];
     });
   }
 
@@ -179,25 +225,33 @@ const cloud = (() => {
 
   async function invite() {
     if (busy || !user) return;
-    const trip = getActiveTrip();
-    const create = !shared(trip.id);
-    if (create && !confirm('將「' + trip.tripTitle + '」的所有消費、備註與旅伴名單複製到雲端，並切換到共編副本？')) return;
+    const selected = selectedIds();
+    if (!selected.length || selected.length > 5 || !selected.every(eligible)) return panel('請重新選擇可分享的旅程。', []);
+    const names = selected.map(id => (shared(id) ? '共編' : '本機轉共編') + ' · ' + store.trips[id].tripTitle);
+    if (!confirm('授權一位旅伴編輯以下 ' + selected.length + ' 個旅程的所有消費、備註與旅伴名單？\n\n' + names.join('\n'))) return;
     busy = true;
-    panel('建立邀請中…');
+    panel('建立邀請中…', selected);
     try {
-      const id = create ? 'shared_' + crypto.randomUUID() : trip.id;
+      const copies = new Map();
+      const tripIds = selected.map(key => {
+        if (shared(key)) return key;
+        const id = 'shared_' + crypto.randomUUID();
+        copies.set(id, normalizeTrip({...store.trips[key], id}));
+        return id;
+      });
+      const id = tripIds[Math.max(0, selected.indexOf(store.activeTripId))];
       const code = Array.from(crypto.getRandomValues(new Uint8Array(24)), x => x.toString(16).padStart(2,'0')).join('');
       const batch = f.writeBatch(db);
-      if (create) {
-        batch.set(bookRef(id), {owner: user.uid, book: normalizeTrip({...trip, id})});
+      for (const [id, book] of copies) {
+        batch.set(bookRef(id), {owner: user.uid, book});
         batch.set(memberRef(id), {code: null});
       }
-      batch.set(inviteRef(code), {tripId:id, usedBy:null, expires:f.Timestamp.fromMillis(Date.now() + 7*86400000 - 60000)});
+      batch.set(inviteRef(code), {tripIds, usedBy:null, expires:f.Timestamp.fromMillis(Date.now() + 7*86400000 - 60000)});
       await batch.commit();
-      if (create && !store.trips[id]) {
+      for (const [id, book] of copies) {
         if (!books.has(id)) watch(id, user);
         books.get(id).owner = user.uid;
-        store.trips[id] = normalizeTrip({...trip, id});
+        store.trips[id] ??= book;
       }
       sessionStorage.setItem(activeKey(), id);
       if (store.trips[id] && store.activeTripId !== id) selectTrip(id);
@@ -205,12 +259,12 @@ const cloud = (() => {
       let copied = false;
       try { await navigator.clipboard.writeText(url); copied = true; } catch {}
       busy = false;
-      panel((copied ? '已複製連結。' : '請點選下方連結並複製。') + '限一人使用，七天內有效。請私下傳給旅伴。');
+      panel((copied ? '已複製連結。' : '請點選下方連結並複製。') + '包含 ' + tripIds.length + ' 個旅程，請私下傳給一位旅伴。', tripIds);
       el('inviteUrl').value = url;
       el('inviteUrl').hidden = false;
     } catch {
       busy = false;
-      panel('無法建立邀請，請確認網路、權限與裝置時間。');
+      panel('無法建立邀請，請確認網路、權限與裝置時間。', selected);
     }
   }
 
