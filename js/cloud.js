@@ -10,6 +10,8 @@ const cloud = (() => {
   let unlocked = false;
   function lock(message, retry = false) {
     unlocked = false;
+    const menu = el('profileMenu');
+    if (menu) menu.open = false;
     const root = el('privateApp');
     root.hidden = root.inert = true;
     el('loginGate').hidden = false;
@@ -386,6 +388,11 @@ const cloud = (() => {
       return lock(error || '目前沒有可存取的旅程，請向邀請人確認權限。', true);
     }
     startLedger(account.uid);
+    el('profileName').textContent = account.isAnonymous
+      ? '訪客 · ' + account.uid.slice(-6) : account.displayName || 'Google 使用者';
+    el('profileEmail').textContent = account.isAnonymous ? '' : account.email || '';
+    el('profileSession').textContent = account.isAnonymous
+      ? '訪客登入 · 登出或關閉分頁後需重新邀請。' : 'Google 登入 · 僅限本分頁';
     unlocked = true;
     el('privateApp').hidden = el('privateApp').inert = false;
     el('loginGate').hidden = true;
@@ -571,5 +578,11 @@ const cloud = (() => {
       lock('登出失敗，請重試。', true);
     }
   }
+  function dismissProfile(event) {
+    const menu = el('profileMenu');
+    if (menu?.open && !menu.contains(event.target)) menu.open = false;
+  }
+  window.addEventListener('click', dismissProfile);
+  window.addEventListener('focusin', dismissProfile);
   return {init, panel, status, login, guest, logout, invite, shared, canManage, save, createTrip, requireCreator, deleteAccount};
 })();

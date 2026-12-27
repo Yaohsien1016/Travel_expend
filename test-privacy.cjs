@@ -36,14 +36,20 @@ async function test() {
   await cloud.connect(null);
   docs=[{data:()=>({disabled:false})}];
   await login('guest',true);
+  assert.equal(nodes.profileName.textContent,'訪客 · guest');
+  assert.equal(nodes.profileEmail.textContent,'');
+  nodes.profileMenu.open=true;
   assert.equal(nodes.privateApp.hidden,false);
   assert.ok(current());
   await cloud.connect(null);
   assert.equal(current(),null);
   assert.equal(nodes.privateApp.children.length,0);
+  assert.equal(nodes.profileMenu.open,false);
   assert.equal(nodes.privateApp.hidden,true);
   docs=[];
-  await login('owner');
+  await cloud.connect({uid:'owner',displayName:'王小明',email:'owner@example.org',getIdToken:async()=>true});
+  assert.equal(nodes.profileName.textContent,'王小明');
+  assert.equal(nodes.profileEmail.textContent,'owner@example.org');
   assert.equal(nodes.privateApp.hidden,false);
   assert.deepEqual(reads.filter(k=>k.startsWith('te_multi')),['te_multi_trip_store_v2:guest','te_multi_trip_store_v2:owner']);
 }
