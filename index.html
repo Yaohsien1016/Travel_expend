@@ -78,25 +78,25 @@
           <span class="hidden md:inline">匯率與設定</span>
         </button>
 
-        <button id="headerSyncBtn" onclick="openModal('githubModal')"
+        <button id="headerSyncBtn" onclick="openModal('cloudModal')"
           class="px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-lg shadow-sm transition flex items-center gap-1.5">
           <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.69-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
-          <span id="githubBtnLabel" class="hidden sm:inline">GitHub 同步</span>
+          <span id="cloudBtnLabel" class="hidden sm:inline">登入與共編</span>
         </button>
       </div>
     </div>
   </header>
 
-  <!-- GitHub 未設定 Token 提醒條 -->
-  <div id="githubBanner" class="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900">
+  <!-- 共編提示 -->
+  <div id="cloudBanner" class="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900">
     <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <span>☁️</span>
-        <span>目前為本機自動儲存模式。填入 GitHub Token 後，即可將所有旅程同步至 <strong><code>Travel_expend</code></strong> 倉庫並與旅伴即時共同編輯。</span>
+        <span>本機自動儲存中。使用 Google 登入後，即可邀請旅伴共編目前行程。</span>
       </div>
       <div class="flex items-center gap-2">
-        <button onclick="openModal('githubModal')" class="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg transition">
-          設定 GitHub 同步
+        <button onclick="openModal('cloudModal')" class="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg transition">
+          Google 登入
         </button>
         <button onclick="dismissBanner()" class="px-2 py-1 text-amber-700 hover:text-amber-900 font-medium">
           暫時隱藏
@@ -180,8 +180,8 @@
           </button>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
-          <button onclick="syncWithGitHub(false)" class="px-2.5 py-1.5 text-xs font-bold bg-teal-50 hover:bg-teal-100 text-teal-700 rounded-lg border border-teal-200 transition">
-            🔄 立即同步 GitHub
+          <button onclick="openModal('cloudModal')" class="px-2.5 py-1.5 text-xs font-bold bg-teal-50 hover:bg-teal-100 text-teal-700 rounded-lg border border-teal-200 transition">
+            🔄 邀請旅伴
           </button>
           <button onclick="exportTripExcel(getActiveTrip().id)" class="px-2.5 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm transition">
             📊 匯出此旅程 Excel (.xlsx)
@@ -443,91 +443,25 @@
   <!-- Toast 通知容器 -->
   <div id="toastContainer" class="fixed bottom-20 lg:bottom-6 right-4 z-50 space-y-2 pointer-events-none"></div>
 
-  <!-- ===================== 彈窗 1：GitHub 同步與協作共編管理 ===================== -->
-  <div id="githubModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+  <div id="cloudModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl max-h-[90vh] overflow-y-auto">
       <div class="flex justify-between items-center mb-4">
         <h3 class="font-black text-lg text-slate-900 flex items-center gap-2">
-          <span>🐙</span>
-          <span>GitHub 雲端同步與共編設定</span>
+          <span>👥</span>
+          <span>Google 登入與旅程共編</span>
         </h3>
-        <button onclick="closeModal('githubModal')" class="text-slate-400 hover:text-slate-600 text-2xl font-bold">&times;</button>
+        <button onclick="closeModal('cloudModal')" class="text-slate-400 hover:text-slate-600 text-2xl font-bold">&times;</button>
       </div>
 
       <div class="space-y-4 text-xs sm:text-sm text-slate-600">
-        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs leading-relaxed">
-          系統會將所有行程資料同步至 GitHub 倉庫 <strong><code>Travel_expend</code></strong>：
-          <ul class="list-disc pl-4 mt-1 space-y-0.5 text-slate-700">
-            <li><code>trips/index.json</code> &amp; <code>trips/&lt;id&gt;.json</code>（多人無衝突合併）</li>
-            <li><code>excel/&lt;行程名稱&gt;_&lt;id&gt;.xlsx</code>（一旅程一 Excel 自動備份）</li>
-          </ul>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2.5">
-          <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">GitHub 使用者帳號 (Owner)</label>
-            <input type="text" id="ghOwner" placeholder="Yaohsien1016"
-              class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:border-teal-500 focus:outline-none">
-          </div>
-          <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">Repository 名稱</label>
-            <input type="text" id="ghRepo" value="Travel_expend" placeholder="Travel_expend"
-              class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:border-teal-500 focus:outline-none">
-          </div>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2.5">
-          <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">分支 (Branch)</label>
-            <input type="text" id="ghBranch" value="main" placeholder="main"
-              class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:border-teal-500 focus:outline-none">
-          </div>
-          <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">我的名字 (編輯身分)</label>
-            <input type="text" id="ghEditorName" placeholder="例如：阿賢"
-              class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:bg-white focus:border-teal-500 focus:outline-none">
-          </div>
-        </div>
-
-        <div>
-          <div class="flex items-center justify-between mb-1">
-            <label class="text-xs font-bold text-slate-700">GitHub Personal Access Token (PAT)</label>
-            <a href="https://github.com/settings/tokens?type=beta" target="_blank" rel="noopener" class="text-[11px] text-teal-600 hover:underline font-bold">
-              前往建立 Token ↗
-            </a>
-          </div>
-          <div class="flex gap-2">
-            <input type="password" id="ghToken" placeholder="github_pat_... 或 ghp_...（僅存於本機）"
-              class="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:border-teal-500 focus:outline-none">
-            <button type="button" onclick="toggleTokenVisibility()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-xs font-bold text-slate-700">
-              顯示
-            </button>
-          </div>
-          <p class="text-[11px] text-slate-400 mt-1">建議使用 Fine-grained PAT，僅授權 <code>Travel_expend</code> 倉庫的 <strong>Contents: Read and write</strong>。</p>
-        </div>
-
-        <div class="space-y-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" id="ghAutoSync" class="rounded text-teal-600" checked>
-            <span class="font-bold text-slate-700">啟用自動儲存並即時同步至 GitHub (每次編輯自動上傳 + 每 30 秒拉取)</span>
-          </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" id="ghSyncExcel" class="rounded text-teal-600" checked>
-            <span class="font-bold text-slate-700">同步時自動產生並上傳該旅程的 Excel (.xlsx) 檔案到 GitHub</span>
-          </label>
-        </div>
-
-        <div class="flex flex-wrap gap-2">
-          <button onclick="saveGitHubConfigAndSync()" class="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-sm transition text-xs sm:text-sm">
-            💾 儲存設定並立即同步
-          </button>
-          <button onclick="pullPublicFromGitHub()" title="公開倉庫免 Token 唯讀拉取" class="px-3 py-2.5 bg-teal-50 hover:bg-teal-100 text-teal-700 font-bold rounded-xl border border-teal-200 transition text-xs">
-            ⬇️ 唯讀拉取
-          </button>
-          <button onclick="copyInviteLink()" class="px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-xl border border-indigo-200 transition text-xs">
-            🔗 複製共編連結
-          </button>
-        </div>
+        <section class="rounded-xl bg-teal-50 p-4 space-y-3">
+          <p id="account" class="font-bold text-teal-900 break-all"></p>
+          <p id="cloudInfo" role="status"></p>
+          <button id="login" onclick="cloud.login()" class="w-full bg-white border py-3 rounded-xl font-bold">使用 Google 登入</button>
+          <button id="invite" onclick="cloud.invite()" class="w-full bg-teal-700 text-white py-3 rounded-xl font-bold">建立邀請連結</button>
+          <input hidden readonly id="inviteUrl" aria-label="邀請連結" onclick="this.select()" class="w-full p-2 rounded-lg">
+          <button id="logout" onclick="cloud.logout()" class="text-slate-600 underline">登出 Google</button>
+        </section>
 
         <hr class="border-slate-200">
 
@@ -714,6 +648,8 @@
     </div>
   </div>
 
+  <script src="js/firebase-config.js"></script>
+  <script src="js/cloud.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

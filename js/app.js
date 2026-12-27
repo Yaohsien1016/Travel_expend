@@ -3,12 +3,7 @@
 // =========================================================================
 
 const STORE_KEY = 'te_multi_trip_store_v2';
-const GH_CFG_KEY = 'te_github_config_v2';
 const LEGACY_CACHE_KEY = 'ww_travel_expend_cache';
-
-const DEFAULT_GH_OWNER = 'Yaohsien1016';
-const DEFAULT_GH_REPO = 'Travel_expend';
-const DEFAULT_GH_BRANCH = 'main';
 
 const CATEGORIES = [
   { id: '餐飲美食', icon: '🍽️', color: '#F43F5E' },
@@ -131,15 +126,6 @@ function createDefaultSeedStore() {
 }
 
 let store = createDefaultSeedStore();
-let ghConfig = {
-  owner: DEFAULT_GH_OWNER,
-  repo: DEFAULT_GH_REPO,
-  branch: DEFAULT_GH_BRANCH,
-  token: '',
-  autoSync: true,
-  syncExcel: true
-};
-
 let currentMainView = 'trip';
 let currentMobileTab = 'add';
 let currentChartMode = 'category';
@@ -147,60 +133,21 @@ let selectedCategory = '餐飲美食';
 let categoryChartInstance = null;
 let barChartInstance = null;
 let dashboardChartInstance = null;
-let debounceSyncTimer = null;
-let pollTimer = null;
-let isSyncing = false;
 
 // =========================================================================
 // 1. 初始化與資料遷移
 // =========================================================================
 window.addEventListener('DOMContentLoaded', () => {
   loadLocalData();
-  if (!localStorage.getItem(GH_CFG_KEY)) detectGitHubPagesOrigin();
-  parseUrlShareHash();
-
   document.getElementById('inDate').value = new Date().toISOString().split('T')[0];
-
-  if (isGitHubWriteReady() || localStorage.getItem('te_hide_banner') === '1') {
-    document.getElementById('githubBanner').classList.add('hidden');
-  }
-
+  if (localStorage.getItem('te_hide_banner')) document.getElementById('cloudBanner').classList.add('hidden');
   renderCategoryButtons();
   renderAll();
   initMobileLayout();
-
-  if (isGitHubWriteReady()) {
-    syncWithGitHub(true);
-  }
-
-  pollTimer = setInterval(() => {
-    if (isGitHubWriteReady() && ghConfig.autoSync) {
-      syncWithGitHub(true);
-    }
-  }, 30000);
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && isGitHubWriteReady() && ghConfig.autoSync) {
-      syncWithGitHub(true);
-    }
-  });
+  cloud.init();
 });
 
 function loadLocalData() {
-  const savedGh = localStorage.getItem(GH_CFG_KEY);
-  if (savedGh) {
-    try {
-      const parsedGh = JSON.parse(savedGh);
-      ghConfig = {
-        ...ghConfig,
-        ...parsedGh,
-        owner: parsedGh.owner || DEFAULT_GH_OWNER,
-        repo: parsedGh.repo || DEFAULT_GH_REPO,
-        branch: parsedGh.branch || DEFAULT_GH_BRANCH
-      };
-    } catch (e) {}
-  }
-
   const savedStore = localStorage.getItem(STORE_KEY);
   if (savedStore) {
     try {
@@ -250,37 +197,6 @@ function loadLocalData() {
 
   normalizeStore();
   saveLocalStore(false);
-}
-
-function detectGitHubPagesOrigin() {
-  const host = window.location.hostname || '';
-  if (host.endsWith('.github.io')) {
-    const ownerFromHost = host.split('.')[0];
-    const segs = (window.location.pathname || '').split('/').filter(Boolean);
-    const repoFromPath = segs.length ? segs[0] : '';
-    if (ownerFromHost) ghConfig.owner = ownerFromHost;
-    if (repoFromPath) ghConfig.repo = repoFromPath;
-  }
-}
-
-function parseUrlShareHash() {
-  const hash = window.location.hash || '';
-  if (!hash.includes('gh=')) return;
-  try {
-    const params = new URLSearchParams(hash.slice(1));
-    const ghParam = params.get('gh');
-    if (ghParam) {
-      const [repoPart, branchPart] = ghParam.split('@');
-      const [owner, repo] = repoPart.split('/');
-      if (owner) ghConfig.owner = owner;
-      if (repo) ghConfig.repo = repo;
-      if (branchPart) ghConfig.branch = branchPart;
-      localStorage.setItem(GH_CFG_KEY, JSON.stringify(ghConfig));
-      history.replaceState(null, '', window.location.pathname + window.location.search);
-      showToast(`已帶入共享倉庫 ${ghConfig.owner}/${ghConfig.repo}，請填入 Token 完成連線`);
-      setTimeout(() => openModal('githubModal'), 300);
-    }
-  } catch (e) {}
 }
 
 function normalizeTrip(trip) {
@@ -340,14 +256,7 @@ function getActiveTrip() {
 }
 
 function saveLocalStore(triggerSync = true) {
-  localStorage.setItem(STORE_KEY, JSON.stringify(store));
-  const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  if (!isGitHubWriteReady()) {
-    updateSyncStatus('local', `已自動儲存於本機 (${nowTime})`);
-  }
-  if (triggerSync && isGitHubWriteReady() && ghConfig.autoSync) {
-    scheduleGitHubSync();
-  }
+  cloud.save(triggerSync);
 }
 
 // =========================================================================
@@ -544,6 +453,7 @@ function selectTrip(tripId) {
 }
 
 function renderAll() {
+  cloud.status();
   const trip = getActiveTrip();
   renderHeaderTripSelect();
   document.getElementById('headerEditorName').textContent = store.editorName || '未設定';
@@ -602,7 +512,7 @@ function renderHeaderTripSelect() {
   const sel = document.getElementById('headerTripSelect');
   const tripsArr = Object.values(store.trips).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   sel.innerHTML = tripsArr.map(t =>
-    `<option value="${escapeHtml(t.id)}">${escapeHtml(t.tripTitle)}</option>`
+    `<option value="${escapeHtml(t.id)}">${cloud.shared(t.id) ? '☁ 共編 · ' : '本機 · '}${escapeHtml(t.tripTitle)}</option>`
   ).join('');
   sel.value = store.activeTripId;
 }
@@ -726,7 +636,7 @@ function renderDashboardView() {
               </div>
               <div class="text-xs text-slate-500 mt-1">📍 ${escapeHtml(trip.destination || '未設定地點')} • 📅 ${escapeHtml(dateStr)}</div>
             </div>
-            <button onclick="deleteTrip('${escapeHtml(trip.id)}')" title="刪除行程" class="text-slate-300 hover:text-rose-500 text-sm p-1">🗑️</button>
+            <button data-key="${escapeHtml(trip.id)}" onclick="deleteTrip(this.dataset.key)" title="刪除行程" class="text-slate-300 hover:text-rose-500 text-sm p-1">🗑️</button>
           </div>
 
           <div class="grid grid-cols-2 gap-2 mt-4 bg-slate-50 p-3 rounded-xl">
@@ -752,13 +662,13 @@ function renderDashboardView() {
         </div>
 
         <div class="flex gap-2 pt-1">
-          <button onclick="selectTrip('${escapeHtml(trip.id)}')" class="flex-1 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-xl transition">
+          <button data-key="${escapeHtml(trip.id)}" onclick="selectTrip(this.dataset.key)" class="flex-1 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-xl transition">
             進入記帳
           </button>
-          <button onclick="exportTripExcel('${escapeHtml(trip.id)}')" class="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold rounded-xl border border-emerald-200 transition">
+          <button data-key="${escapeHtml(trip.id)}" onclick="exportTripExcel(this.dataset.key)" class="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold rounded-xl border border-emerald-200 transition">
             📊 Excel
           </button>
-          <button onclick="duplicateTrip('${escapeHtml(trip.id)}')" title="複製行程範本" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition">
+          <button data-key="${escapeHtml(trip.id)}" onclick="duplicateTrip(this.dataset.key)" title="複製行程範本" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition">
             複製
           </button>
         </div>
@@ -840,6 +750,7 @@ function duplicateTrip(tripId) {
 }
 
 function deleteTrip(tripId) {
+  if (cloud.shared(tripId)) return alert('共編行程無法從本機刪除。登出即可隱藏。');
   const ids = Object.keys(store.trips);
   if (ids.length <= 1) {
     alert('至少需保留一個行程！');
@@ -1321,8 +1232,8 @@ function renderExpenseList() {
             <div class="font-black text-sm text-slate-900">NT$ ${twd.toLocaleString()}</div>
             ${tx.currency !== 'TWD' ? `<div class="text-[11px] text-slate-400">${escapeHtml(tx.currency)} ${tx.amount.toLocaleString()}</div>` : ''}
           </div>
-          <button onclick="editExpense('${escapeHtml(tx.id)}')" title="編輯" class="p-1.5 rounded-lg text-slate-400 hover:text-teal-600 hover:bg-white transition">✏️</button>
-          <button onclick="deleteExpense('${escapeHtml(tx.id)}')" title="刪除" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-white transition">🗑️</button>
+          <button data-key="${escapeHtml(tx.id)}" onclick="editExpense(this.dataset.key)" title="編輯" class="p-1.5 rounded-lg text-slate-400 hover:text-teal-600 hover:bg-white transition">✏️</button>
+          <button data-key="${escapeHtml(tx.id)}" onclick="deleteExpense(this.dataset.key)" title="刪除" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-white transition">🗑️</button>
         </div>
       </div>
     `;
@@ -1339,7 +1250,7 @@ function renderRateInputsGrid(trip) {
     .map(([cur, val]) => `
       <div class="flex items-center justify-between bg-slate-50 px-2.5 py-2 rounded-xl border border-slate-200">
         <span class="font-bold text-xs text-slate-700">${escapeHtml(getCurrencyLabel(cur))}</span>
-        <input type="number" step="any" data-cur="${escapeHtml(cur)}" value="${val}" oninput="updateQuickConverter()"
+        <input type="number" step="any" data-cur="${escapeHtml(cur)}" value="${Number(val)}" oninput="updateQuickConverter()"
           class="rate-input w-20 text-right bg-white border border-slate-200 rounded-lg px-1.5 py-0.5 text-xs font-bold">
       </div>
     `).join('');
@@ -1491,7 +1402,7 @@ function saveMembers() {
 function openIdentityModal() {
   const trip = getActiveTrip();
   document.getElementById('identityQuickList').innerHTML = trip.members.map(m => `
-    <button type="button" onclick="saveIdentity('${escapeHtml(m)}')"
+    <button type="button" data-key="${escapeHtml(m)}" onclick="saveIdentity(this.dataset.key)"
       class="px-3 py-1.5 rounded-xl border text-xs font-bold transition ${
         store.editorName === m
           ? 'bg-teal-600 text-white border-teal-600'
@@ -1682,14 +1593,14 @@ function importLocalFile(event) {
           alert('JSON 格式不正確，須包含 expenses 陣列！');
           return;
         }
-        const id = parsed.id || ('trip_imp_' + Date.now());
+        const id = ('trip_imp_' + Date.now());
         const trip = normalizeTrip({ ...parsed, id });
         store.trips[id] = trip;
         store.activeTripId = id;
         store.tripsIndexUpdatedAt = new Date().toISOString();
         saveLocalStore(true);
         renderAll();
-        closeModal('githubModal');
+        closeModal('cloudModal');
         showToast(`已匯入行程「${trip.tripTitle}」(${trip.expenses.length} 筆)`, 'success');
       } else {
         const data = new Uint8Array(e.target.result);
@@ -1731,7 +1642,7 @@ function importLocalFile(event) {
         trip.updatedAt = new Date().toISOString();
         saveLocalStore(true);
         renderAll();
-        closeModal('githubModal');
+        closeModal('cloudModal');
         showToast(`成功匯入 ${added} 筆消費到目前行程！`, 'success');
       }
     } catch (err) {
@@ -1748,32 +1659,18 @@ function importLocalFile(event) {
 }
 
 // =========================================================================
-// 9. GitHub 雲端同步引擎
-// =========================================================================
-function isGitHubReadReady() {
-  return Boolean(ghConfig.owner && ghConfig.repo);
-}
-
-function isGitHubWriteReady() {
-  return Boolean(ghConfig.owner && ghConfig.repo && ghConfig.token);
-}
-
-function scheduleGitHubSync() {
-  clearTimeout(debounceSyncTimer);
-  debounceSyncTimer = setTimeout(() => syncWithGitHub(true), 1400);
-}
-
+// 9. 共編狀態與記帳資料合併
 function updateSyncStatus(state, text) {
   const dot = document.getElementById('syncDot');
   const label = document.getElementById('syncStatusText');
   const btn = document.getElementById('headerSyncBtn');
-  const btnLabel = document.getElementById('githubBtnLabel');
+  const btnLabel = document.getElementById('cloudBtnLabel');
 
   label.textContent = text;
   if (state === 'connected') {
     dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
     btn.className = 'px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm transition flex items-center gap-1.5';
-    btnLabel.textContent = '已同步 GitHub';
+    btnLabel.textContent = '已同步';
   } else if (state === 'syncing') {
     dot.className = 'w-2 h-2 rounded-full bg-sky-500 animate-ping';
     btnLabel.textContent = '同步中...';
@@ -1784,74 +1681,8 @@ function updateSyncStatus(state, text) {
   } else {
     dot.className = 'w-2 h-2 rounded-full bg-amber-500';
     btn.className = 'px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-lg shadow-sm transition flex items-center gap-1.5';
-    btnLabel.textContent = 'GitHub 同步';
+    btnLabel.textContent = '登入與共編';
   }
-}
-
-function encodeGitHubPath(path) {
-  return path.split('/').map(encodeURIComponent).join('/');
-}
-
-async function ghGetFile(path) {
-  const url = `https://api.github.com/repos/${encodeURIComponent(ghConfig.owner)}/${encodeURIComponent(ghConfig.repo)}/contents/${encodeGitHubPath(path)}?ref=${encodeURIComponent(ghConfig.branch || 'main')}&t=${Date.now()}`;
-  const headers = { Accept: 'application/vnd.github+json' };
-  if (ghConfig.token) headers.Authorization = `Bearer ${ghConfig.token}`;
-
-  const res = await fetch(url, { headers });
-  if (res.status === 404) return null;
-  if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
-    throw new Error(`GitHub 讀取失敗 (${res.status}): ${errBody.message || path}`);
-  }
-  const data = await res.json();
-  return {
-    sha: data.sha,
-    contentText: data.content ? base64ToUtf8(data.content) : ''
-  };
-}
-
-function assertPrivateTripRepository(repoInfo) {
-  if (repoInfo?.private !== true || repoInfo?.visibility !== 'private') {
-    throw new Error('為保護帳目，僅能同步到私人 GitHub 儲存庫。可繼續在本機記帳並匯出 Excel。');
-  }
-}
-
-async function ghPutFile(path, base64Content, message, sha = null) {
-  const {owner, repo, branch, token} = ghConfig;
-  const repoUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
-  const repoRes = await fetch(repoUrl, { cache: 'no-store', headers: {
-    Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`
-  } });
-  if (!repoRes.ok) throw new Error('無法確認儲存庫為私人，已停止上傳。');
-  assertPrivateTripRepository(await repoRes.json());
-  const url = `${repoUrl}/contents/${encodeGitHubPath(path)}`;
-  const body = {
-    message,
-    content: base64Content,
-    branch: branch || 'main'
-  };
-  if (sha) body.sha = sha;
-
-  const res = await fetch(url, {
-    method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/vnd.github+json',
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(body)
-  });
-
-  if (res.status === 409) {
-    const conflictErr = new Error('SHA_CONFLICT');
-    conflictErr.code = 409;
-    throw conflictErr;
-  }
-  if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
-    throw new Error(`GitHub 寫入失敗 (${res.status}): ${errBody.message || path}`);
-  }
-  return await res.json();
 }
 
 function mergeTrips(localTrip, remoteTrip) {
@@ -1895,225 +1726,9 @@ function mergeTrips(localTrip, remoteTrip) {
   });
 }
 
-async function syncTripWithGitHub(tripId, readOnly = false) {
-  const path = `trips/${tripId}.json`;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const remote = await ghGetFile(path);
-    let remoteTrip = null;
-    if (remote && remote.contentText) {
-      try { remoteTrip = JSON.parse(remote.contentText); } catch (e) {}
-    }
-
-    const localTrip = store.trips[tripId];
-    const merged = mergeTrips(localTrip, remoteTrip);
-    store.trips[tripId] = merged;
-
-    if (readOnly) return false;
-
-    const remoteStr = remoteTrip ? JSON.stringify(normalizeTrip(remoteTrip)) : '';
-    const mergedStr = JSON.stringify(merged);
-
-    if (!remote || remoteStr !== mergedStr) {
-      try {
-        await ghPutFile(
-          path,
-          utf8ToBase64(JSON.stringify(merged, null, 2)),
-          `sync: update ${merged.tripTitle} (${merged.expenses.length} expenses)`,
-          remote ? remote.sha : null
-        );
-
-        if (ghConfig.syncExcel && typeof XLSX !== 'undefined') {
-          const excelPath = `excel/${sanitizeFilename(merged.tripTitle)}_${merged.id}.xlsx`;
-          const existingExcel = await ghGetFile(excelPath).catch(() => null);
-          const wb = buildTripWorkbook(merged);
-          const xlsxBase64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
-          await ghPutFile(
-            excelPath,
-            xlsxBase64,
-            `excel: export ${merged.tripTitle}`,
-            existingExcel ? existingExcel.sha : null
-          );
-        }
-        return true;
-      } catch (err) {
-        if (err.code === 409 && attempt === 0) continue;
-        throw err;
-      }
-    }
-    return false;
-  }
-  return false;
-}
-
-async function pullPublicFromGitHub() {
-  ghConfig.owner = document.getElementById('ghOwner').value.trim() || DEFAULT_GH_OWNER;
-  ghConfig.repo = document.getElementById('ghRepo').value.trim() || DEFAULT_GH_REPO;
-  ghConfig.branch = document.getElementById('ghBranch').value.trim() || DEFAULT_GH_BRANCH;
-  localStorage.setItem(GH_CFG_KEY, JSON.stringify(ghConfig));
-  closeModal('githubModal');
-  await runGitHubSync(false, true);
-}
-
-async function syncWithGitHub(isBackground = false) {
-  if (!isGitHubWriteReady()) {
-    if (!isBackground) openModal('githubModal');
-    return;
-  }
-  await runGitHubSync(isBackground, false);
-}
-
-async function runGitHubSync(isBackground, readOnly) {
-  if (!isGitHubReadReady()) return;
-  if (isSyncing) return;
-  isSyncing = true;
-  updateSyncStatus('syncing', readOnly ? '正在從 GitHub 拉取資料...' : `正在同步 GitHub (${ghConfig.repo})...`);
-
-  try {
-    const repoHeaders = { Accept: 'application/vnd.github+json' };
-    if (ghConfig.token) repoHeaders.Authorization = `Bearer ${ghConfig.token}`;
-
-    const repoRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(ghConfig.owner)}/${encodeURIComponent(ghConfig.repo)}`, {
-      headers: repoHeaders
-    });
-    if (!repoRes.ok) {
-      const err = await repoRes.json().catch(() => ({}));
-      throw new Error(`無法存取倉庫 ${ghConfig.owner}/${ghConfig.repo} (${repoRes.status})：${err.message || '請確認倉庫名稱與 Token 權限'}`);
-    }
-    const repoInfo = await repoRes.json();
-    if (!readOnly) assertPrivateTripRepository(repoInfo);
-    if (!ghConfig.branch && repoInfo.default_branch) {
-      ghConfig.branch = repoInfo.default_branch;
-    }
-
-    const indexPath = 'trips/index.json';
-    const remoteIndexFile = await ghGetFile(indexPath);
-    let remoteIndex = null;
-    if (remoteIndexFile && remoteIndexFile.contentText) {
-      try { remoteIndex = JSON.parse(remoteIndexFile.contentText); } catch (e) {}
-    }
-
-    const deletedTripIds = new Set([
-      ...(store.deletedTripIds || []),
-      ...((remoteIndex && remoteIndex.deletedTripIds) || [])
-    ]);
-    store.deletedTripIds = Array.from(deletedTripIds);
-
-    store.deletedTripIds.forEach(delId => {
-      if (store.trips[delId]) delete store.trips[delId];
-    });
-
-    const remoteTripIds = (remoteIndex && Array.isArray(remoteIndex.trips))
-      ? remoteIndex.trips.map(t => t.id).filter(id => id && !deletedTripIds.has(id))
-      : [];
-    const allTripIds = Array.from(new Set([...Object.keys(store.trips), ...remoteTripIds]));
-
-    let anyChanged = false;
-    for (const tid of allTripIds) {
-      const pushed = await syncTripWithGitHub(tid, readOnly);
-      if (pushed) anyChanged = true;
-    }
-
-    normalizeStore();
-
-    if (!readOnly) {
-      const newIndexObj = {
-        version: 2,
-        updatedAt: new Date().toISOString(),
-        deletedTripIds: store.deletedTripIds,
-        trips: Object.values(store.trips).map(t => ({
-          id: t.id,
-          tripTitle: t.tripTitle,
-          destination: t.destination,
-          startDate: t.startDate,
-          endDate: t.endDate,
-          updatedAt: t.updatedAt
-        }))
-      };
-
-      const remoteTripsCount = remoteIndex && remoteIndex.trips ? remoteIndex.trips.length : -1;
-      if (!remoteIndexFile || anyChanged || remoteTripsCount !== newIndexObj.trips.length) {
-        await ghPutFile(
-          indexPath,
-          utf8ToBase64(JSON.stringify(newIndexObj, null, 2)),
-          `sync: update trips index (${newIndexObj.trips.length} trips)`,
-          remoteIndexFile ? remoteIndexFile.sha : null
-        );
-      }
-    }
-
-    saveLocalStore(false);
-    renderAll();
-
-    const hhmm = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    updateSyncStatus('connected', readOnly ? `已唯讀拉取 GitHub (${hhmm})` : `已同步 GitHub (${hhmm})`);
-    if (!readOnly) document.getElementById('githubBanner').classList.add('hidden');
-    if (!isBackground) showToast(readOnly ? '已從 GitHub 拉取最新帳本！' : 'GitHub 雙向同步完成！', 'success');
-  } catch (err) {
-    console.error(err);
-    updateSyncStatus('error', err.message || 'GitHub 同步失敗');
-    if (!isBackground) alert('GitHub 同步失敗：\n' + err.message);
-  } finally {
-    isSyncing = false;
-  }
-}
-
-function saveGitHubConfigAndSync() {
-  const owner = document.getElementById('ghOwner').value.trim();
-  const repo = document.getElementById('ghRepo').value.trim() || DEFAULT_GH_REPO;
-  const branch = document.getElementById('ghBranch').value.trim() || DEFAULT_GH_BRANCH;
-  const token = document.getElementById('ghToken').value.trim();
-
-  if (!owner) {
-    alert('請填寫 GitHub 使用者帳號 (Owner)！');
-    document.getElementById('ghOwner').focus();
-    return;
-  }
-  if (!token) {
-    alert('請貼上 GitHub Personal Access Token (PAT)！\n若尚未建立，可點擊「前往建立 Token」產生（需開啟 Contents: Read and write 權限）。');
-    document.getElementById('ghToken').focus();
-    return;
-  }
-
-  ghConfig.owner = owner;
-  ghConfig.repo = repo;
-  ghConfig.branch = branch;
-  ghConfig.token = token;
-  ghConfig.autoSync = document.getElementById('ghAutoSync').checked;
-  ghConfig.syncExcel = document.getElementById('ghSyncExcel').checked;
-
-  const editorName = document.getElementById('ghEditorName').value.trim();
-  if (editorName) store.editorName = editorName;
-
-  localStorage.setItem(GH_CFG_KEY, JSON.stringify(ghConfig));
-  saveLocalStore(false);
-  closeModal('githubModal');
-  renderAll();
-  syncWithGitHub(false);
-}
-
-function toggleTokenVisibility() {
-  const inp = document.getElementById('ghToken');
-  inp.type = inp.type === 'password' ? 'text' : 'password';
-}
-
-function copyInviteLink() {
-  const owner = document.getElementById('ghOwner').value.trim() || ghConfig.owner;
-  const repo = document.getElementById('ghRepo').value.trim() || ghConfig.repo || DEFAULT_GH_REPO;
-  const branch = document.getElementById('ghBranch').value.trim() || ghConfig.branch || DEFAULT_GH_BRANCH;
-  if (!owner) {
-    alert('請先填寫 GitHub 使用者帳號 (Owner)！');
-    return;
-  }
-  const base = window.location.href.split('#')[0];
-  const url = `${base}#gh=${encodeURIComponent(owner)}/${encodeURIComponent(repo)}@${encodeURIComponent(branch)}`;
-  navigator.clipboard.writeText(url).then(() => {
-    showToast('已複製旅伴共編連結（不含私密 Token）！', 'success');
-  });
-}
-
 function dismissBanner() {
   localStorage.setItem('te_hide_banner', '1');
-  document.getElementById('githubBanner').classList.add('hidden');
+  document.getElementById('cloudBanner').classList.add('hidden');
 }
 
 // =========================================================================
@@ -2133,14 +1748,8 @@ function openModal(id) {
     renderRateInputsGrid(trip);
   } else if (id === 'memberModal') {
     document.getElementById('cfgMembersInput').value = trip.members.join(', ');
-  } else if (id === 'githubModal') {
-    document.getElementById('ghOwner').value = ghConfig.owner || DEFAULT_GH_OWNER;
-    document.getElementById('ghRepo').value = ghConfig.repo || DEFAULT_GH_REPO;
-    document.getElementById('ghBranch').value = ghConfig.branch || DEFAULT_GH_BRANCH;
-    document.getElementById('ghToken').value = ghConfig.token || '';
-    document.getElementById('ghEditorName').value = store.editorName || '';
-    document.getElementById('ghAutoSync').checked = ghConfig.autoSync !== false;
-    document.getElementById('ghSyncExcel').checked = ghConfig.syncExcel !== false;
+  } else if (id === 'cloudModal') {
+    cloud.panel();
   }
   document.getElementById(id).classList.remove('hidden');
 }

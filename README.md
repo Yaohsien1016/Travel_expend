@@ -1,25 +1,35 @@
-# Travel_expend — 多行程旅遊記帳
+# Travel_expend 旅遊共享記帳
 
-瀏覽器版旅遊記帳工具，支援多行程、多幣別、分帳、圖表和 Excel 匯出。
+本機記帳可直接使用。共編使用 Google 登入和 Cloud Firestore，每個行程獨立授權。旅伴不需要 GitHub 帳號或 Token。部署前請先設定 Firebase，否則網頁只提供本機功能。
 
 ## 公開展示與真實帳目
 
-[公開展示頁](https://yaohsien1016.github.io/Travel_expend/) 供展示使用。請勿把真實帳目、旅伴資料、收據或 Token 放進這個公開儲存庫。
+[GitHub Pages 展示頁](https://yaohsien1016.github.io/Travel_expend/) 使用公開原始碼。請勿把真實帳目、旅伴資料、收據或 Token 放進這個公開儲存庫。trips/ 只放展示範例。共編資料透過 Firestore 傳送，不寫入 GitHub。請使用範例資料驗證逐趟權限後再開始正式共編。
 
-- **本機記帳**：不設定 GitHub 同步，資料保留在目前瀏覽器。可從介面匯出 Excel，並將備份存放在只有授權者可開啟的位置。
-- **指定旅伴共編**：目前的 GitHub 同步會處理瀏覽器內的所有行程，不只畫面選取的行程。即使目的地是私人儲存庫，也不等同於逐趟授權。逐趟隔離完成並驗證前，請勿使用 GitHub 同步共編真實帳目，也請勿共用 Token。
+## 另建環境時的管理員設定
 
-## 功能
+1. 在 [Firebase Console](https://console.firebase.google.com/) 建立或選擇專案，新增「網頁應用程式」。建議使用獨立專案，避免影響其他應用程式的權限。
+2. 在「專案設定 → 一般 → 您的應用程式」找到 SDK 設定，將 apiKey、authDomain、projectId、appId 填入 [js/firebase-config.js](js/firebase-config.js)。只使用網頁用的公開設定。請勿放入 OAuth 用戶端密鑰、服務帳戶或管理員私鑰。
+3. 在 Authentication → Sign-in method 啟用 Google，選擇支援信箱並儲存。在 Settings → Authorized domains 加入實際網站網域，例如 `yaohsien1016.github.io`，不含 https 或路徑。若要本機測試，另加 localhost。詳見 [Firebase Google 登入文件](https://firebase.google.com/docs/auth/web/google-signin)。
+4. 在 Firestore Database 建立預設資料庫，選擇正式模式。在「規則」貼上 [firestore.rules](firestore.rules) 全文並發布。若已有資料庫，先檢查既有規則，避免覆蓋其他服務或讓寬鬆的萬用規則開放存取。GitHub Pages 不會自動發布資料庫規則。
+5. 將本目錄的 index.html、js/ 和 manifest.json 一起部署到 HTTPS 網站。GitHub Pages 可使用 main 分支的根目錄。開發時可在此目錄執行 `python -m http.server 8000`，瀏覽 http://localhost:8000/ 。直接雙擊 HTML 無法完成 Google 登入。
 
-- 切換行程，查看單趟與跨行程總覽。
-- 以多幣別記帳，支援自訂及單筆匯率。
-- 依關鍵字、分類、付款人、幣別、分攤方式及日期篩選。
-- 依全員均分、指定成員均分或付款人自付計算分帳與結算。
-- 自動儲存在本機，並可匯出單趟或全部行程的 Excel。
+## 如何共編
 
-## 專案檔案
+1. 建立者選擇本機行程，按「登入與共編」並使用 Google 登入。回到該行程，按「邀請旅伴」，確認建立共編副本。只會上傳當前行程，包含歷史消費、備註、匯率及分帳名單。
+2. 將產生的連結私下交給一位旅伴。有效期約七天，先登入並成功使用的人取得權限。每位旅伴請建立不同的連結。
+3. 旅伴在一般瀏覽器開啟連結，允許彈出視窗並用 Google 登入。若已登入，會以目前帳號加入。可從行程下拉選單切換到「☁ 共編」帳本。記帳者暱稱與付款人可另行選擇，兩者都不決定存取權限。
+4. 修改後等候「已同步」。共編修改需要網路，待送出的變更暫存在該分頁，請勿在同步完成前關閉。登出後隱藏共編行程，本機備份仍留在該裝置。
+5. 邀請到期不會移除已加入的成員。管理員可在 Firestore 刪除 `users/{uid}/books/{tripId}` 撤銷旅伴存取權。刪除未使用的 `invites/{code}` 可作廢該連結。
 
-- `index.html`：主頁面與響應式介面。
-- `js/app.js`：行程與分帳、匯率、圖表、Excel 匯出及同步邏輯。
-- `manifest.json`：加入主畫面的 PWA 設定。
-- `trips/`：公開展示的索引與範例，不應放入真實帳目。
+## 資料與舊版遷移
+
+- [js/app.js](js/app.js) 保留本機記帳、分帳、圖表、匯率、JSON 與 Excel 匯入匯出。舊版本機資料仍使用 te_multi_trip_store_v2。本機版和共編副本各自獨立，請避免兩邊同時記帳。
+- 舊 GitHub 遠端檔案不會自動遷移。若最新資料只在 GitHub，請先下載 trips/ 下的個別行程 JSON，從共編視窗匯入，再建立共編副本。舊版自動上傳 Excel 已移除。既有 GitHub 檔案及提交歷史的公開狀態不會改變。
+- 新版不再讀取舊 PAT。確認舊版停用後，可在 GitHub 撤銷舊 PAT，並在瀏覽器的網站儲存空間中只移除 te_github_config_v2，請保留帳本資料。
+- [js/cloud.js](js/cloud.js) 使用 Firebase Auth 分頁工作階段與 Firestore 即時監聽。每趟行程一份文件，受 Firestore 單份文件大小限制。不同消費依 ID 合併，刪除優先，同一筆修改及行程設定依裝置更新時間決定。建立者及旅伴都有修改整份行程內容的權限，僅建立者可發邀請。
+- 權限由 [Firestore 規則](https://firebase.google.com/docs/firestore/security/rules-conditions) 控制。加入時透過[交易](https://firebase.google.com/docs/firestore/manage-data/transactions)同時標記邀請已使用及建立成員紀錄。
+
+## 驗收
+
+執行 `node test-cloud.cjs` 可模擬前端建立邀請、加入、重複使用、資料隔離和消費合併。模擬測試不會連到 Firebase，亦不驗證規則。發布前另用兩個瀏覽器設定檔及不同 Google 帳號，確認能邀請、各新增一筆消費、重新整理後雙方都看到兩筆。確認第三個帳號無法重用連結，未邀請的行程不會出現，登出後看不到共編帳本。

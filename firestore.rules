@@ -1,0 +1,54 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function google() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function uid() { return request.auth.uid; }
+    function trip(id) { return /databases/$(database)/documents/trips/$(id); }
+    function member(id) {
+      return exists(/databases/$(database)/documents/users/$(uid())/books/$(id));
+    }
+    function accepts(id, code) {
+      let path = /databases/$(database)/documents/invites/$(code);
+      return code is string && code.matches('[a-f0-9]{48}')
+        && get(path).data.tripId == id
+        && get(path).data.usedBy == null
+        && get(path).data.expires > request.time
+        && getAfter(path).data.usedBy == uid();
+    }
+    match /users/{user}/books/{id} {
+      allow read: if google() && user == uid();
+      allow create: if google() && user == uid()
+        && request.resource.data.keys().hasOnly(['code'])
+        && (getAfter(trip(id)).data.owner == uid()
+            || accepts(id, request.resource.data.code));
+    }
+    match /trips/{id} {
+      function valid() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['owner','book']) && d.book.id == id
+          && d.book.expenses is list && d.book.members is list
+          && d.book.members.size() > 0 && d.book.rates is map
+          && d.book.deletedIds is list && d.book.tripTitle is string;
+      }
+      allow create: if google() && valid() && request.resource.data.owner == uid();
+      allow get: if google() && member(id);
+      allow update: if google() && member(id) && valid()
+        && request.resource.data.owner == resource.data.owner;
+    }
+    match /invites/{code} {
+      allow get: if google();
+      allow create: if google() && code.matches('[a-f0-9]{48}')
+        && request.resource.data.keys().hasOnly(['tripId','expires','usedBy'])
+        && getAfter(trip(request.resource.data.tripId)).data.owner == uid()
+        && request.resource.data.usedBy == null
+        && request.resource.data.expires > request.time
+        && request.resource.data.expires <= request.time + duration.value(7, 'd');
+      allow update: if google() && resource.data.usedBy == null
+        && resource.data.expires > request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy'])
+        && request.resource.data.usedBy == uid();
+    }
+  }
+}
